@@ -250,6 +250,12 @@ with tab5:
                 
                 if not df_loc.empty:
                     with st.spinner("Geocodificando endereços..."):
+                        from geopy.geocoders import Nominatim
+                        from geopy.extra.rate_limiter import RateLimiter
+                        import folium
+                        from streamlit_folium import st_folium
+                        from math import radians, sin, cos, sqrt, atan2
+                        
                         geolocator = Nominatim(user_agent="prudential_funil_app")
                         geocode = RateLimiter(geolocator.geocode, min_delay_seconds=1.2)
                         
@@ -270,16 +276,14 @@ with tab5:
                         
                         if len(map_df) >= 1:
                             # Ordena do mais próximo ao mais distante
+                            def haversine(lat1, lon1, lat2, lon2):
+                                R = 6371
+                                dlat = radians(lat2 - lat1)
+                                dlon = radians(lon2 - lon1)
+                                a = sin(dlat/2)**2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlon/2)**2
+                                return R * 2 * atan2(sqrt(a), sqrt(1-a))
+                            
                             if len(map_df) > 1:
-                                from math import radians, sin, cos, sqrt, atan2
-                                
-                                def haversine(lat1, lon1, lat2, lon2):
-                                    R = 6371
-                                    dlat = radians(lat2 - lat1)
-                                    dlon = radians(lon2 - lon1)
-                                    a = sin(dlat/2)**2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlon/2)**2
-                                    return R * 2 * atan2(sqrt(a), sqrt(1-a))
-                                
                                 ordered = [0]
                                 remaining = set(range(1, len(map_df)))
                                 current = 0
@@ -297,11 +301,26 @@ with tab5:
                                 
                                 map_df = map_df.iloc[ordered].reset_index(drop=True)
                             
-                            # Mapa simples e estável
-                            st.map(map_df[["lat", "lon"]], zoom=11, use_container_width=True)
-                            st.caption(f"{len(map_df)} endereços localizados.")
+                            # Mapa com Folium (hover/popup)
+                            centro = [map_df["lat"].mean(), map_df["lon"].mean()]
+                            m = folium.Map(location=centro, zoom_start=12, tiles="OpenStreetMap")
                             
-                            # Distâncias e tempo
+                            for idx, row in map_df.iterrows():
+                                popup_html = f"""
+                                <b>{row['Nome do Cliente']}</b><br>
+                                {row['Endereco_Completo']}<br>
+                                <b>Recomendante:</b> {row.get('Recomendante', '-')}
+                                """
+                                folium.Marker(
+                                    location=[row["lat"], row["lon"]],
+                                    popup=folium.Popup(popup_html, max_width=300),
+                                    tooltip=row["Nome do Cliente"],
+                                    icon=folium.Icon(color="red", icon="home")
+                                ).add_to(m)
+                            
+                            st_folium(m, width=1000, height=500)
+                            
+                            # Tempo mais realista (22 km/h média em Recife + 3 min de parada)
                             if len(map_df) > 1:
                                 st.subheader("Roteiro sugerido e tempo de deslocamento")
                                 distancias = []
@@ -310,7 +329,8 @@ with tab5:
                                         map_df.iloc[i]["lat"], map_df.iloc[i]["lon"],
                                         map_df.iloc[i+1]["lat"], map_df.iloc[i+1]["lon"]
                                     )
-                                    tempo_min = round((d / 30) * 60)
+                                    # 22 km/h média urbana + 3 minutos de parada/manobra
+                                    tempo_min = round((d / 22) * 60) + 3
                                     distancias.append({
                                         "De": map_df.iloc[i]["Nome do Cliente"],
                                         "Para": map_df.iloc[i+1]["Nome do Cliente"],

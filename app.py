@@ -3,6 +3,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import numpy as np
+from datetime import datetime
 
 st.set_page_config(page_title="Funil Prudential - Life Planner", layout="wide", page_icon="📊")
 
@@ -57,21 +58,41 @@ col3.metric("OI Realizado", oi_real)
 col4.metric("PC Realizado", pc_real)
 col5.metric("Vendas", vendas)
 
-# ====================== FUNIL ======================
+# ====================== FUNIL + CONVERSÕES ======================
 st.header("Funil de Conversão")
 
-fig_funil = go.Figure(go.Funnel(
-    y=["Total Clientes", "Falou no TA", "OI Realizado", "PC Realizado", "Vendeu Apólice"],
-    x=[total, falou, oi_real, pc_real, vendas],
-    textinfo="value+percent previous",
-    marker={"color": ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd"]}
-))
-fig_funil.update_layout(height=450)
-st.plotly_chart(fig_funil, use_container_width=True)
+col_funil, col_conv = st.columns([2, 1])
+
+with col_funil:
+    fig_funil = go.Figure(go.Funnel(
+        y=["Total Clientes", "Falou no TA", "OI Realizado", "PC Realizado", "Vendeu Apólice"],
+        x=[total, falou, oi_real, pc_real, vendas],
+        textinfo="value+percent initial",
+        marker={"color": ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd"]}
+    ))
+    fig_funil.update_layout(height=480, margin=dict(l=20, r=20, t=30, b=20))
+    st.plotly_chart(fig_funil, use_container_width=True)
+
+with col_conv:
+    st.subheader("Conversão entre etapas")
+    etapas = [
+        ("Total → Falou", falou, total),
+        ("Falou → OI", oi_real, falou),
+        ("OI → PC", pc_real, oi_real),
+        ("PC → Venda", vendas, pc_real),
+    ]
+    for nome, num, den in etapas:
+        if den > 0:
+            taxa = num / den * 100
+            st.markdown(f"**{nome}**")
+            st.markdown(f"{num} / {den} → **{taxa:.1f}%**")
+            st.progress(min(taxa / 100, 1.0))
+            st.write("")
+        else:
+            st.markdown(f"**{nome}**: sem dados")
 
 # ====================== ABAS ======================
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
-    "📈 Conversões", 
+tab1, tab2, tab3, tab4 = st.tabs([
     "⏱️ Delays", 
     "🤝 Recomendações", 
     "💰 Vendas & Motivos",
@@ -79,28 +100,7 @@ tab1, tab2, tab3, tab4, tab5 = st.tabs([
 ])
 
 with tab1:
-    st.subheader("Taxa de Conversão entre Etapas")
-    
-    # Conversões explícitas
-    conv_data = [
-        ("Total → Falou", falou, total),
-        ("Falou → OI", oi_real, falou),
-        ("OI → PC", pc_real, oi_real),
-        ("PC → Venda", vendas, pc_real)
-    ]
-    
-    for nome, num, den in conv_data:
-        if den > 0:
-            taxa = num / den * 100
-            st.markdown(f"**{nome}**: {num} / {den} → **{taxa:.1f}%**")
-            st.progress(min(taxa / 100, 1.0))
-        else:
-            st.markdown(f"**{nome}**: sem dados")
-
-with tab2:
     st.subheader("Delay ao longo do tempo")
-    
-    # Delay OI por Data OI
     delay_oi = df_filtrado.dropna(subset=["Delay OI (Em dias)", "Data OI Realizado"]).copy()
     if not delay_oi.empty:
         delay_oi["Data"] = pd.to_datetime(delay_oi["Data OI Realizado"]).dt.date
@@ -109,8 +109,7 @@ with tab2:
                          size="Delay OI (Em dias)", color="Delay OI (Em dias)",
                          color_continuous_scale="Reds")
         st.plotly_chart(fig, use_container_width=True)
-    
-    # Delay PC por Data PC
+
     delay_pc = df_filtrado.dropna(subset=["Delay PC", "Data realização do PC"]).copy()
     if not delay_pc.empty:
         delay_pc["Data"] = pd.to_datetime(delay_pc["Data realização do PC"]).dt.date
@@ -120,44 +119,73 @@ with tab2:
                          color_continuous_scale="Oranges")
         st.plotly_chart(fig, use_container_width=True)
 
-with tab3:
+with tab2:
     st.subheader("Recomendações ao longo do tempo")
     
-    # Recomendações OI por data
+    # Dropdown de mês
     rec_oi = df_filtrado.dropna(subset=["Pegou Quantas Recomendações", "Data OI Realizado"]).copy()
     if not rec_oi.empty:
-        rec_oi["Data"] = pd.to_datetime(rec_oi["Data OI Realizado"]).dt.to_period("M").astype(str)
-        rec_mensal = rec_oi.groupby("Data")["Pegou Quantas Recomendações"].sum().reset_index()
-        fig = px.bar(rec_mensal, x="Data", y="Pegou Quantas Recomendações",
-                     title="Total de Recomendações no OI por Mês")
-        st.plotly_chart(fig, use_container_width=True)
-    
-    # Recomendações PC por data
-    rec_pc = df_filtrado.dropna(subset=["Quantas recomendações no PC", "Data realização do PC"]).copy()
-    if not rec_pc.empty:
-        rec_pc["Data"] = pd.to_datetime(rec_pc["Data realização do PC"]).dt.to_period("M").astype(str)
-        rec_mensal_pc = rec_pc.groupby("Data")["Quantas recomendações no PC"].sum().reset_index()
-        fig = px.bar(rec_mensal_pc, x="Data", y="Quantas recomendações no PC",
-                     title="Total de Recomendações no PC por Mês")
-        st.plotly_chart(fig, use_container_width=True)
+        rec_oi["Data"] = pd.to_datetime(rec_oi["Data OI Realizado"])
+        rec_oi["Mes"] = rec_oi["Data"].dt.to_period("M").astype(str)
+        meses = ["Todos"] + sorted(rec_oi["Mes"].unique().tolist())
+        mes_sel = st.selectbox("Filtrar por mês (Recomendações OI)", meses)
+        
+        if mes_sel != "Todos":
+            rec_oi = rec_oi[rec_oi["Mes"] == mes_sel]
+        
+        # Por semana
+        rec_oi["Semana"] = rec_oi["Data"].dt.to_period("W").astype(str)
+        rec_semanal = rec_oi.groupby("Semana")["Pegou Quantas Recomendações"].sum().reset_index()
+        
+        fig_bar = px.bar(rec_semanal, x="Semana", y="Pegou Quantas Recomendações",
+                         title="Total de Recomendações no OI por Semana")
+        st.plotly_chart(fig_bar, use_container_width=True)
+        
+        fig_line = px.line(rec_semanal, x="Semana", y="Pegou Quantas Recomendações",
+                           title="Tendência de Recomendações no OI por Semana",
+                           markers=True)
+        st.plotly_chart(fig_line, use_container_width=True)
 
-with tab4:
+with tab3:
     st.subheader("Vendas e Motivos")
-    col1, col2 = st.columns(2)
-    with col1:
-        fig = px.pie(df_filtrado, names="Vendeu apolice? ", title="Vendeu Apólice?", hole=0.4)
-        st.plotly_chart(fig, use_container_width=True)
-    with col2:
+    
+    vendas_df = df_filtrado[df_filtrado["Vendeu apolice? "] == "sim"].copy()
+    
+    if not vendas_df.empty:
+        # Métricas formatadas
+        col1, col2 = st.columns(2)
+        if "PA" in vendas_df.columns:
+            pa_medio = vendas_df["PA"].mean()
+            col1.metric("Ticket Médio (PA)", f"R$ {pa_medio:,.0f}".replace(",", "."))
+        if "PA Mensal" in vendas_df.columns:
+            pa_mensal_medio = vendas_df["PA Mensal"].mean()
+            col2.metric("PA Mensal Médio", f"R$ {pa_mensal_medio:,.0f}".replace(",", "."))
+        
+        # Motivos
         motivos = df_filtrado["Motivo da não venda"].value_counts().reset_index()
         if not motivos.empty:
             fig = px.bar(motivos, x="Motivo da não venda", y="count", title="Motivos da Não Venda")
             st.plotly_chart(fig, use_container_width=True)
+        
+        # Tabela de apólices (mais antigas primeiro)
+        if "Data Emissão Apolice" in vendas_df.columns:
+            vendas_df["Data Emissão Apolice"] = pd.to_datetime(vendas_df["Data Emissão Apolice"])
+            vendas_df["Dias desde emissão"] = (datetime.now() - vendas_df["Data Emissão Apolice"]).dt.days
+            vendas_df = vendas_df.sort_values("Data Emissão Apolice")
+            
+            colunas_exibir = ["Nome do Cliente", "Data Emissão Apolice", "Dias desde emissão", "PA", "PA Mensal", "Recomendante"]
+            colunas_exibir = [c for c in colunas_exibir if c in vendas_df.columns]
+            
+            st.subheader("Apólices emitidas (mais antigas primeiro)")
+            st.dataframe(
+                vendas_df[colunas_exibir].style.format({
+                    "PA": "R$ {:,.0f}".format,
+                    "PA Mensal": "R$ {:,.0f}".format
+                }),
+                use_container_width=True
+            )
 
-    vendas_df = df_filtrado[df_filtrado["Vendeu apolice? "] == "sim"]
-    if not vendas_df.empty and "PA" in vendas_df.columns:
-        st.metric("Ticket Médio (PA)", f"R$ {vendas_df['PA'].mean():,.0f}")
-
-with tab5:
+with tab4:
     st.subheader("Performance por Recomendante")
     if "Recomendante" in df_filtrado.columns:
         rec_summary = df_filtrado.groupby("Recomendante").agg(

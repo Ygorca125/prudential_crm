@@ -249,7 +249,7 @@ with tab5:
                 st.markdown(f"**{len(df_loc)}** clientes recomendados nesta semana")
                 
                 if not df_loc.empty:
-                    with st.spinner("Geocodificando e calculando rota..."):
+                    with st.spinner("Geocodificando endereços..."):
                         geolocator = Nominatim(user_agent="prudential_funil_app")
                         geocode = RateLimiter(geolocator.geocode, min_delay_seconds=1.2)
                         
@@ -269,7 +269,7 @@ with tab5:
                         map_df = df_loc.dropna(subset=["lat", "lon"]).copy()
                         
                         if len(map_df) >= 1:
-                            # Ordena do mais próximo ao mais distante (nearest neighbor simples)
+                            # Ordena do mais próximo ao mais distante
                             if len(map_df) > 1:
                                 from math import radians, sin, cos, sqrt, atan2
                                 
@@ -280,7 +280,6 @@ with tab5:
                                     a = sin(dlat/2)**2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlon/2)**2
                                     return R * 2 * atan2(sqrt(a), sqrt(1-a))
                                 
-                                # Começa do primeiro ponto e vai para o mais próximo
                                 ordered = [0]
                                 remaining = set(range(1, len(map_df)))
                                 current = 0
@@ -298,25 +297,11 @@ with tab5:
                                 
                                 map_df = map_df.iloc[ordered].reset_index(drop=True)
                             
-                            # Mapa com hover
-                            fig = px.scatter_map(
-                                map_df,
-                                lat="lat",
-                                lon="lon",
-                                hover_name="Nome do Cliente",
-                                hover_data={
-                                    "Endereco_Completo": True,
-                                    "Recomendante": True,
-                                    "lat": False,
-                                    "lon": False
-                                },
-                                zoom=11,
-                                height=500
-                            )
-                            fig.update_layout(map_style="open-street-map", margin=dict(l=0, r=0, t=0, b=0))
-                            st.plotly_chart(fig, use_container_width=True)
+                            # Mapa simples e estável
+                            st.map(map_df[["lat", "lon"]], zoom=11, use_container_width=True)
+                            st.caption(f"{len(map_df)} endereços localizados.")
                             
-                            # Distâncias e tempo entre pontos
+                            # Distâncias e tempo
                             if len(map_df) > 1:
                                 st.subheader("Roteiro sugerido e tempo de deslocamento")
                                 distancias = []
@@ -325,7 +310,7 @@ with tab5:
                                         map_df.iloc[i]["lat"], map_df.iloc[i]["lon"],
                                         map_df.iloc[i+1]["lat"], map_df.iloc[i+1]["lon"]
                                     )
-                                    tempo_min = round((d / 30) * 60)  # 30 km/h média
+                                    tempo_min = round((d / 30) * 60)
                                     distancias.append({
                                         "De": map_df.iloc[i]["Nome do Cliente"],
                                         "Para": map_df.iloc[i+1]["Nome do Cliente"],

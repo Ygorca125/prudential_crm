@@ -50,7 +50,10 @@ if profissao_sel != "Todos" and "Profissão" in df_filtrado.columns:
 
 st.success(f"**{len(df_filtrado)}** clientes após filtros")
 
-# Big Numbers
+# Abas no topo
+tab1, tab2, tab3, tab5 = st.tabs(["Delays", "Recomendações", "Vendas", "Localização Clientes"])
+
+# Big Numbers (fora das abas)
 vendas_df = df_filtrado[df_filtrado["Vendeu apolice? "] == "sim"].copy()
 
 pa_medio = vendas_df["PA"].mean() if "PA" in vendas_df.columns and not vendas_df.empty else None
@@ -80,20 +83,22 @@ k3.metric("OI Realizado", oi_real)
 k4.metric("PC Realizado", pc_real)
 k5.metric("Vendas", vendas)
 
-# Funil
+# Funil horizontal profissional
 st.subheader("Funil de Conversão")
-cores = ["#2563eb", "#3b82f6", "#10b981", "#f59e0b", "#8b5cf6"]
+cores = ["#1e40af", "#2563eb", "#3b82f6", "#60a5fa", "#93c5fd"]
 fig = go.Figure(go.Funnel(
     y=["Total", "Falou no TA", "OI Realizado", "PC Realizado", "Venda"],
     x=[total, falou, oi_real, pc_real, vendas],
     textinfo="value+percent initial",
-    marker=dict(color=cores)
+    marker=dict(color=cores),
+    orientation="h"
 ))
-fig.update_layout(height=400, margin=dict(l=20, r=20, t=20, b=20))
+fig.update_layout(
+    height=280,
+    margin=dict(l=20, r=20, t=30, b=20),
+    font=dict(size=12)
+)
 st.plotly_chart(fig, use_container_width=True)
-
-# Abas
-tab1, tab2, tab3, tab5 = st.tabs(["Delays", "Recomendações", "Vendas", "Localização Clientes"])
 
 with tab1:
     tipo = st.radio("Tipo de Delay", ["OI", "PC"], horizontal=True)
@@ -144,9 +149,14 @@ with tab2:
         semanal = rec_df.groupby(["Semana", "Semana_Inicio"])["Qtd"].sum().reset_index()
         semanal = semanal.sort_values("Semana_Inicio").tail(12)
         
-        fig = px.bar(semanal, x="Semana", y="Qtd", text="Qtd", title="Recomendações por semana")
+        # Cores: verde se >= 100
+        semanal["Cor"] = semanal["Qtd"].apply(lambda x: "#22c55e" if x >= 100 else "#3b82f6")
+        
+        fig = px.bar(semanal, x="Semana", y="Qtd", text="Qtd", title="Recomendações por semana",
+                     color="Cor", color_discrete_map="identity")
         fig.update_traces(textposition="inside")
-        fig.update_layout(xaxis_title="Semana (início na segunda)")
+        fig.add_hline(y=100, line_dash="dash", line_color="red", annotation_text="Meta 100")
+        fig.update_layout(xaxis_title="Semana (início na segunda)", showlegend=False)
         st.plotly_chart(fig, use_container_width=True)
 
 with tab3:
@@ -179,7 +189,7 @@ with tab3:
         fig_acum.update_layout(title="Vendas acumuladas", height=380, xaxis_title="Semana (início na segunda)")
         st.plotly_chart(fig_acum, use_container_width=True)
         
-        # Barras
+        # Barras com meta 5
         meses_venda = ["Todos"] + sorted(vendas_df["Mes"].dropna().unique().tolist())
         mes_venda = st.selectbox("Filtrar por mês", meses_venda)
         df_barra = vendas_df if mes_venda == "Todos" else vendas_df[vendas_df["Mes"] == mes_venda]
@@ -187,9 +197,13 @@ with tab3:
         if not df_barra.empty:
             barras = df_barra.groupby(["Semana", "Semana_Inicio"]).size().reset_index(name="Vendas")
             barras = barras.sort_values("Semana_Inicio").tail(12)
-            fig_bar = px.bar(barras, x="Semana", y="Vendas", text="Vendas", title="Vendas por semana")
+            barras["Cor"] = barras["Vendas"].apply(lambda x: "#22c55e" if x >= 5 else "#3b82f6")
+            
+            fig_bar = px.bar(barras, x="Semana", y="Vendas", text="Vendas", title="Vendas por semana",
+                             color="Cor", color_discrete_map="identity")
             fig_bar.update_traces(textposition="inside")
-            fig_bar.update_layout(xaxis_title="Semana (início na segunda)")
+            fig_bar.add_hline(y=5, line_dash="dash", line_color="red", annotation_text="Meta 5")
+            fig_bar.update_layout(xaxis_title="Semana (início na segunda)", showlegend=False)
             st.plotly_chart(fig_bar, use_container_width=True)
     
     if "Profissão" in df_filtrado.columns:
@@ -243,7 +257,6 @@ with tab5:
             if df_loc.empty:
                 st.info("Nenhum endereço válido encontrado.")
             else:
-                # Formato de semana: Semana 50 - 09/12/2026
                 df_loc["Semana_Inicio"] = df_loc["Data"].dt.to_period("W-MON").dt.start_time
                 df_loc["Numero_Semana"] = df_loc["Semana_Inicio"].dt.isocalendar().week
                 df_loc["Semana"] = df_loc.apply(
@@ -307,7 +320,6 @@ with tab5:
                                 
                                 map_df = map_df.iloc[ordered].reset_index(drop=True)
                             
-                            # Mapa com hover
                             tooltip = {
                                 "html": "<b>{Nome do Cliente}</b><br>{Endereco_Completo}<br><b>Recomendante:</b> {Recomendante}",
                                 "style": {"backgroundColor": "white", "color": "black", "fontSize": "13px"}

@@ -33,7 +33,6 @@ recomendante_sel = st.sidebar.selectbox("Recomendante", recomendantes)
 status_ta_opts = ["Todos"] + sorted(df["Status TA"].dropna().unique().tolist())
 status_ta_sel = st.sidebar.selectbox("Status TA", status_ta_opts)
 
-# Aplicar filtros
 df_filtrado = df.copy()
 if recomendante_sel != "Todos":
     df_filtrado = df_filtrado[df_filtrado["Recomendante"] == recomendante_sel]
@@ -51,17 +50,12 @@ oi_real = df_filtrado["Data OI Realizado"].notna().sum()
 pc_real = df_filtrado["Data realização do PC"].notna().sum()
 vendas = (df_filtrado["Vendeu apolice? "] == "sim").sum()
 
-conv_falou = falou / total * 100 if total > 0 else 0
-conv_oi = oi_real / falou * 100 if falou > 0 else 0
-conv_pc = pc_real / oi_real * 100 if oi_real > 0 else 0
-conv_venda = vendas / pc_real * 100 if pc_real > 0 else 0
-
 col1, col2, col3, col4, col5 = st.columns(5)
 col1.metric("Total Clientes", total)
-col2.metric("Falou no TA", f"{falou} ({conv_falou:.1f}%)")
-col3.metric("OI Realizado", f"{oi_real} ({conv_oi:.1f}%)")
-col4.metric("PC Realizado", f"{pc_real} ({conv_pc:.1f}%)")
-col5.metric("Vendas", f"{vendas} ({conv_venda:.1f}%)")
+col2.metric("Falou no TA", falou)
+col3.metric("OI Realizado", oi_real)
+col4.metric("PC Realizado", pc_real)
+col5.metric("Vendas", vendas)
 
 # ====================== FUNIL ======================
 st.header("Funil de Conversão")
@@ -72,10 +66,10 @@ fig_funil = go.Figure(go.Funnel(
     textinfo="value+percent previous",
     marker={"color": ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd"]}
 ))
-fig_funil.update_layout(height=450, margin=dict(l=20, r=20, t=40, b=20))
+fig_funil.update_layout(height=450)
 st.plotly_chart(fig_funil, use_container_width=True)
 
-# ====================== ABAS DE ANÁLISE ======================
+# ====================== ABAS ======================
 tab1, tab2, tab3, tab4, tab5 = st.tabs([
     "📈 Conversões", 
     "⏱️ Delays", 
@@ -85,65 +79,83 @@ tab1, tab2, tab3, tab4, tab5 = st.tabs([
 ])
 
 with tab1:
-    st.subheader("Taxas de Conversão por Etapa")
-    taxas = pd.DataFrame({
-        "Etapa": ["TA → Falou", "Falou → OI", "OI → PC", "PC → Venda"],
-        "Taxa (%)": [conv_falou, conv_oi, conv_pc, conv_venda]
-    })
-    fig = px.bar(taxas, x="Etapa", y="Taxa (%)", text="Taxa (%)", 
-                 title="Taxa de Conversão entre Etapas",
-                 color="Taxa (%)", color_continuous_scale="Blues")
-    fig.update_traces(texttemplate="%{text:.1f}%", textposition="outside")
-    st.plotly_chart(fig, use_container_width=True)
+    st.subheader("Taxa de Conversão entre Etapas")
+    
+    # Conversões explícitas
+    conv_data = [
+        ("Total → Falou", falou, total),
+        ("Falou → OI", oi_real, falou),
+        ("OI → PC", pc_real, oi_real),
+        ("PC → Venda", vendas, pc_real)
+    ]
+    
+    for nome, num, den in conv_data:
+        if den > 0:
+            taxa = num / den * 100
+            st.markdown(f"**{nome}**: {num} / {den} → **{taxa:.1f}%**")
+            st.progress(min(taxa / 100, 1.0))
+        else:
+            st.markdown(f"**{nome}**: sem dados")
 
 with tab2:
-    st.subheader("Análise de Delay (valores negativos tratados como NA)")
-    col1, col2 = st.columns(2)
-    with col1:
-        fig = px.histogram(df_filtrado.dropna(subset=["Delay OI (Em dias)"]), 
-                           x="Delay OI (Em dias)", nbins=20,
-                           title="Delay OI (dias)", color_discrete_sequence=["#1f77b4"])
+    st.subheader("Delay ao longo do tempo")
+    
+    # Delay OI por Data OI
+    delay_oi = df_filtrado.dropna(subset=["Delay OI (Em dias)", "Data OI Realizado"]).copy()
+    if not delay_oi.empty:
+        delay_oi["Data"] = pd.to_datetime(delay_oi["Data OI Realizado"]).dt.date
+        fig = px.scatter(delay_oi, x="Data", y="Delay OI (Em dias)", 
+                         title="Delay OI por Data do OI",
+                         size="Delay OI (Em dias)", color="Delay OI (Em dias)",
+                         color_continuous_scale="Reds")
         st.plotly_chart(fig, use_container_width=True)
-    with col2:
-        fig = px.histogram(df_filtrado.dropna(subset=["Delay PC"]), 
-                           x="Delay PC", nbins=20,
-                           title="Delay PC (dias)", color_discrete_sequence=["#ff7f0e"])
+    
+    # Delay PC por Data PC
+    delay_pc = df_filtrado.dropna(subset=["Delay PC", "Data realização do PC"]).copy()
+    if not delay_pc.empty:
+        delay_pc["Data"] = pd.to_datetime(delay_pc["Data realização do PC"]).dt.date
+        fig = px.scatter(delay_pc, x="Data", y="Delay PC", 
+                         title="Delay PC por Data do PC",
+                         size="Delay PC", color="Delay PC",
+                         color_continuous_scale="Oranges")
         st.plotly_chart(fig, use_container_width=True)
 
 with tab3:
-    st.subheader("Volume de Recomendações")
-    col1, col2 = st.columns(2)
-    with col1:
-        fig = px.histogram(df_filtrado, x="Pegou Quantas Recomendações",
-                           title="Recomendações no OI", nbins=15)
+    st.subheader("Recomendações ao longo do tempo")
+    
+    # Recomendações OI por data
+    rec_oi = df_filtrado.dropna(subset=["Pegou Quantas Recomendações", "Data OI Realizado"]).copy()
+    if not rec_oi.empty:
+        rec_oi["Data"] = pd.to_datetime(rec_oi["Data OI Realizado"]).dt.to_period("M").astype(str)
+        rec_mensal = rec_oi.groupby("Data")["Pegou Quantas Recomendações"].sum().reset_index()
+        fig = px.bar(rec_mensal, x="Data", y="Pegou Quantas Recomendações",
+                     title="Total de Recomendações no OI por Mês")
         st.plotly_chart(fig, use_container_width=True)
-    with col2:
-        fig = px.histogram(df_filtrado, x="Quantas recomendações no PC",
-                           title="Recomendações no PC", nbins=15)
+    
+    # Recomendações PC por data
+    rec_pc = df_filtrado.dropna(subset=["Quantas recomendações no PC", "Data realização do PC"]).copy()
+    if not rec_pc.empty:
+        rec_pc["Data"] = pd.to_datetime(rec_pc["Data realização do PC"]).dt.to_period("M").astype(str)
+        rec_mensal_pc = rec_pc.groupby("Data")["Quantas recomendações no PC"].sum().reset_index()
+        fig = px.bar(rec_mensal_pc, x="Data", y="Quantas recomendações no PC",
+                     title="Total de Recomendações no PC por Mês")
         st.plotly_chart(fig, use_container_width=True)
 
 with tab4:
     st.subheader("Vendas e Motivos")
     col1, col2 = st.columns(2)
     with col1:
-        fig = px.pie(df_filtrado, names="Vendeu apolice? ", title="Vendeu Apólice?",
-                     hole=0.4)
+        fig = px.pie(df_filtrado, names="Vendeu apolice? ", title="Vendeu Apólice?", hole=0.4)
         st.plotly_chart(fig, use_container_width=True)
     with col2:
         motivos = df_filtrado["Motivo da não venda"].value_counts().reset_index()
         if not motivos.empty:
-            fig = px.bar(motivos, x="Motivo da não venda", y="count",
-                         title="Motivos da Não Venda", color="count")
+            fig = px.bar(motivos, x="Motivo da não venda", y="count", title="Motivos da Não Venda")
             st.plotly_chart(fig, use_container_width=True)
 
     vendas_df = df_filtrado[df_filtrado["Vendeu apolice? "] == "sim"]
     if not vendas_df.empty and "PA" in vendas_df.columns:
-        st.subheader("Prêmio Anual (PA) das Vendas")
-        col1, col2 = st.columns(2)
-        col1.metric("Ticket Médio", f"R$ {vendas_df['PA'].mean():,.0f}")
-        col2.metric("Total PA", f"R$ {vendas_df['PA'].sum():,.0f}")
-        fig = px.box(vendas_df, y="PA", title="Distribuição do PA")
-        st.plotly_chart(fig, use_container_width=True)
+        st.metric("Ticket Médio (PA)", f"R$ {vendas_df['PA'].mean():,.0f}")
 
 with tab5:
     st.subheader("Performance por Recomendante")
@@ -152,15 +164,11 @@ with tab5:
             Total=("Nome do Cliente", "count"),
             Vendas=("Vendeu apolice? ", lambda x: (x == "sim").sum())
         ).reset_index()
-        rec_summary["Taxa Venda (%)"] = (rec_summary["Vendas"] / rec_summary["Total"] * 100).round(1)
+        rec_summary["Taxa (%)"] = (rec_summary["Vendas"] / rec_summary["Total"] * 100).round(1)
         rec_summary = rec_summary.sort_values("Total", ascending=False).head(15)
-        
-        fig = px.bar(rec_summary, x="Recomendante", y="Total", 
-                     color="Taxa Venda (%)", title="Top Recomendantes",
-                     text="Total")
+        fig = px.bar(rec_summary, x="Recomendante", y="Total", color="Taxa (%)",
+                     title="Top Recomendantes")
         st.plotly_chart(fig, use_container_width=True)
-        st.dataframe(rec_summary, use_container_width=True)
 
-# Tabela final
 with st.expander("Ver base filtrada completa"):
     st.dataframe(df_filtrado, use_container_width=True)

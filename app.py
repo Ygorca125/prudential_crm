@@ -4,6 +4,9 @@ import plotly.express as px
 import plotly.graph_objects as go
 import numpy as np
 from datetime import datetime
+from geopy.geocoders import Nominatim
+from geopy.extra.rate_limiter import RateLimiter
+import time
 
 st.set_page_config(page_title="Funil Prudential", layout="wide", page_icon="📊")
 
@@ -89,7 +92,7 @@ fig.update_layout(height=400, margin=dict(l=20, r=20, t=20, b=20))
 st.plotly_chart(fig, use_container_width=True)
 
 # Abas
-tab1, tab2, tab3, tab4 = st.tabs(["Delays", "Recomendações", "Vendas", "Recomendantes"])
+tab1, tab2, tab3, tab4, tab5 = st.tabs(["Delays", "Recomendações", "Vendas", "Recomendantes", "Localização Clientes"])
 
 with tab1:
     tipo = st.radio("Tipo de Delay", ["OI", "PC"], horizontal=True)
@@ -109,12 +112,16 @@ with tab1:
         st.plotly_chart(fig, use_container_width=True)
 
 with tab2:
+    st.subheader("Recomendações")
     recs = []
-    for col_qtd, col_data in [("Pegou Quantas Recomendações", "Data OI Realizado"),
-                              ("Quantas recomendações no PC", "Data realização do PC")]:
+    data_col = "Data Coleta Recomendação" if "Data Coleta Recomendação" in df_filtrado.columns else "Data OI Realizado"
+    
+    for col_qtd, col_data in [("Pegou Quantas Recomendações", data_col),
+                              ("Quantas recomendações no PC", data_col)]:
         t = df_filtrado.dropna(subset=[col_qtd, col_data]).copy()
         if not t.empty:
-            t["Data"] = pd.to_datetime(t[col_data])
+            t["Data"] = pd.to_datetime(t[col_data], errors="coerce")
+            t = t.dropna(subset=["Data"])
             t["Semana"] = t["Data"].dt.to_period("W").astype(str)
             t["Mes"] = t["Data"].dt.to_period("M").astype(str)
             recs.append(t[["Semana", "Mes", col_qtd]].rename(columns={col_qtd: "Qtd"}))
@@ -207,6 +214,56 @@ with tab4:
             cols = ["Nome do Cliente", "Data Emissão Apolice", "Dias desde emissão", "Total Recomendações", "PA", "Renda Liquida"]
             cols = [c for c in cols if c in poucas.columns]
             st.dataframe(poucas[cols], use_container_width=True, height=400)
+
+with tab5:
+    st.subheader("Localização dos Clientes - Pernambuco")
+    
+    if "Endereço da visita" in df_filtrado.columns:
+        enderecos = df_filtrado[["Nome do Cliente", "Endereço da visita"]].dropna(subset=["Endereço da visita"]).copy()
+        
+        if not enderecos.empty:
+            with st.spinner("Geocodificando endereços (pode demorar alguns segundos)..."):
+                geolocator = Nominatim(user_agent="prudential_funil")
+                geocode = RateLimiter(geolocator.geocode, min_delay_seconds=1)
+                
+                def get_coords(endereco):
+                    try:
+                        location = geocode(endereco + ", Pernambuco, Brasil")
+                        if location:
+                            return location.latitude, location.longitude
+                    except:
+                        pass
+                    return None, None
+                
+                coords = enderecos["Endereço da visita"].apply(get_coords)
+                enderecos["lat"] = coords.apply(lambda x: x[0])
+                enderecos["lon"] = coords.apply(lambda x: x[1])
+                
+                map_df = enderecos.dropna(subset=["lat", "lon"])
+                
+                if not map_df.empty:
+                    fig_map = px.scatter_mapbox(
+                        map_df,
+                        lat="lat",
+                        lon="lon",
+                        hover_name="Nome do Cliente",
+                        hover_data=["Endereço da visita"],
+                        zoom=7,
+                        height=600,
+                        title="Localização dos Clientes em Pernambuco"
+                    )
+                    fig_map.update_layout(
+                        mapbox_style="open-street-map",
+                        margin={"r":0,"t":40,"l":0,"b":0}
+                    )
+                    st.plotly_chart(fig_map, use_container_width=True)
+                    st.caption(f"{len(map_df)} endereços localizados com sucesso.")
+                else:
+                    st.warning("Não foi possível geocodificar os endereços.")
+        else:
+            st.info("Nenhum endereço preenchido.")
+    else:
+        st.warning("Coluna 'Endereço da visita' não encontrada.")
 
 with st.expander("Ver base filtrada completa"):
     st.dataframe(df_filtrado, use_container_width=True)

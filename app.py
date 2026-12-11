@@ -216,7 +216,7 @@ with tab5:
     colunas_necessarias = ["Data Coleta Recomendação"] + colunas_end
     
     if not all(col in df_filtrado.columns for col in colunas_necessarias):
-        st.warning("Colunas de endereço ou data não encontradas. Verifique: Rua ou Avenida, Bairro, Cidade, Estado, Numero e Data Coleta Recomendação.")
+        st.warning("Colunas de endereço ou data não encontradas.")
     else:
         df_loc = df_filtrado.dropna(subset=["Data Coleta Recomendação"]).copy()
         df_loc["Data"] = pd.to_datetime(df_loc["Data Coleta Recomendação"], errors="coerce")
@@ -225,28 +225,19 @@ with tab5:
         if df_loc.empty:
             st.info("Nenhum registro com data preenchida.")
         else:
-            # Monta o endereço completo para geocodificação
             def montar_endereco(row):
                 partes = []
-                if pd.notna(row.get("Rua ou Avenida")):
-                    partes.append(str(row["Rua ou Avenida"]))
-                if pd.notna(row.get("Numero")):
-                    partes.append(str(row["Numero"]))
-                if pd.notna(row.get("Bairro")):
-                    partes.append(str(row["Bairro"]))
-                if pd.notna(row.get("Cidade")):
-                    partes.append(str(row["Cidade"]))
-                if pd.notna(row.get("Estado")):
-                    partes.append(str(row["Estado"]))
+                for col in ["Rua ou Avenida", "Numero", "Bairro", "Cidade", "Estado"]:
+                    if pd.notna(row.get(col)):
+                        partes.append(str(row[col]))
                 return ", ".join(partes)
             
             df_loc["Endereco_Completo"] = df_loc.apply(montar_endereco, axis=1)
-            df_loc = df_loc[df_loc["Endereco_Completo"].str.len() > 10]  # remove endereços vazios
+            df_loc = df_loc[df_loc["Endereco_Completo"].str.len() > 10]
             
             if df_loc.empty:
                 st.info("Nenhum endereço válido encontrado.")
             else:
-                # Semana começando na segunda-feira
                 df_loc["Semana"] = df_loc["Data"].dt.to_period("W-MON").astype(str)
                 semanas = ["Todas"] + sorted(df_loc["Semana"].unique().tolist(), reverse=True)
                 
@@ -258,7 +249,7 @@ with tab5:
                 st.markdown(f"**{len(df_loc)}** clientes recomendados nesta semana")
                 
                 if not df_loc.empty:
-                    with st.spinner("Geocodificando endereços..."):
+                    with st.spinner("Geocodificando e calculando rota..."):
                         geolocator = Nominatim(user_agent="prudential_funil_app")
                         geocode = RateLimiter(geolocator.geocode, min_delay_seconds=1.2)
                         
@@ -275,16 +266,79 @@ with tab5:
                         df_loc["lat"] = [c[0] for c in coords]
                         df_loc["lon"] = [c[1] for c in coords]
                         
-                        map_df = df_loc.dropna(subset=["lat", "lon"])
+                        map_df = df_loc.dropna(subset=["lat", "lon"]).copy()
                         
-                        if not map_df.empty:
-                            st.map(map_df[["lat", "lon"]], zoom=11, use_container_width=True)
-                            st.caption(f"{len(map_df)} endereços localizados no mapa.")
-                        else:
-                            st.warning("Não foi possível localizar os endereços no mapa.")
-                    
-                    # Tabela com informações (Apt aparece se existir)
-                    cols_mostrar = ["Nome do Cliente", "Rua ou Avenida", "Numero", "Bairro", 
-                                    "Cidade", "Estado", "Apt", "Data Coleta Recomendação", "Recomendante"]
-                    cols_mostrar = [c for c in cols_mostrar if c in df_loc.columns]
-                    st.dataframe(df_loc[cols_mostrar], use_container_width=True, height=400)
+                        if len(map_df) >= 1:
+                            # Ordena do mais próximo ao mais distante (nearest neighbor simples)
+                            if len(map_df) > 1:
+                                from math import radians, sin, cos, sqrt, atan2
+                                
+                                def haversine(lat1, lon1, lat2, lon2):
+                                    R = 6371
+                                    dlat = radians(lat2 - lat1)
+                                    dlon = radians(lon2 - lon1)
+                                    a = sin(dlat/2)**2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlon/2)**2
+                                    return R * 2 * atan2(sqrt(a), sqrt(1-a))
+                                
+                                # Começa do primeiro ponto e vai para o mais próximo
+                                ordered = [0]
+                                remaining = set(range(1, len(map_df)))
+                                current = 0
+                                
+                                while remaining:
+                                    current_lat = map_df.iloc[current]["lat"]
+                                    current_lon = map_df.iloc[current]["lon"]
+                                    nearest = min(remaining, key=lambda i: haversine(
+                                        current_lat, current_lon,
+                                        map_df.iloc[i]["lat"], map_df.iloc[i]["lon"]
+                                    ))
+                                    ordered.append(nearest)
+                                    remaining.remove(nearest)
+                                    current = nearest
+                                
+                                map_df = map_df.iloc[ordered].reset_index(drop=True)
+                            
+                            # Mapa com hover
+                            fig = px.scatter_map(
+                                map_df,
+                                lat="lat",
+                                lon="lon",
+                                hover_name="Nome do Cliente",
+                                hover_data={
+                                    "Endereco_Completo": True,
+                                    "Recomendante": True,
+                                    "lat": False,
+                                    "lon": False
+                                },
+                                zoom=11,
+                                height=500
+                            )
+                            fig.update_layout(map_style="open-street-map", margin=dict(l=0, r=0, t=0, b=0))
+                            st.plotly_chart(fig, use_container_width=True)
+                            
+                            # Distâncias e tempo entre pontos
+                            if len(map_df) > 1:
+                                st.subheader("Roteiro sugerido e tempo de deslocamento")
+                                distancias = []
+                                for i in range(len(map_df)-1):
+                                    d = haversine(
+                                        map_df.iloc[i]["lat"], map_df.iloc[i]["lon"],
+                                        map_df.iloc[i+1]["lat"], map_df.iloc[i+1]["lon"]
+                                    )
+                                    tempo_min = round((d / 30) * 60)  # 30 km/h média
+                                    distancias.append({
+                                        "De": map_df.iloc[i]["Nome do Cliente"],
+                                        "Para": map_df.iloc[i+1]["Nome do Cliente"],
+                                        "Distância (km)": round(d, 1),
+                                        "Tempo estimado (min)": tempo_min
+                                    })
+                                
+                                st.dataframe(pd.DataFrame(distancias), use_container_width=True)
+                                tempo_total = sum(x["Tempo estimado (min)"] for x in distancias)
+                                st.metric("Tempo total estimado de deslocamento", f"{tempo_total} minutos")
+                        
+                        # Tabela ordenada
+                        cols_mostrar = ["Nome do Cliente", "Rua ou Avenida", "Numero", "Bairro", 
+                                        "Cidade", "Estado", "Apt", "Data Coleta Recomendação", "Recomendante"]
+                        cols_mostrar = [c for c in cols_mostrar if c in map_df.columns]
+                        st.dataframe(map_df[cols_mostrar], use_container_width=True, height=350)

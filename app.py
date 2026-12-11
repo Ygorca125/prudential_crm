@@ -243,8 +243,16 @@ with tab5:
             if df_loc.empty:
                 st.info("Nenhum endereço válido encontrado.")
             else:
-                df_loc["Semana"] = df_loc["Data"].dt.to_period("W-MON").astype(str)
-                semanas = ["Todas"] + sorted(df_loc["Semana"].unique().tolist(), reverse=True)
+                # Formato de semana: Semana 50 - 09/12/2026
+                df_loc["Semana_Inicio"] = df_loc["Data"].dt.to_period("W-MON").dt.start_time
+                df_loc["Numero_Semana"] = df_loc["Semana_Inicio"].dt.isocalendar().week
+                df_loc["Semana"] = df_loc.apply(
+                    lambda row: f"Semana {int(row['Numero_Semana'])} - {row['Semana_Inicio'].strftime('%d/%m/%Y')}",
+                    axis=1
+                )
+                
+                semanas_df = df_loc[["Semana", "Semana_Inicio"]].drop_duplicates().sort_values("Semana_Inicio", ascending=False)
+                semanas = ["Todas"] + semanas_df["Semana"].tolist()
                 
                 semana_sel = st.selectbox("Selecionar semana (segunda a domingo)", semanas)
                 

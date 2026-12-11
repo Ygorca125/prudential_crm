@@ -6,7 +6,6 @@ import numpy as np
 from datetime import datetime
 from geopy.geocoders import Nominatim
 from geopy.extra.rate_limiter import RateLimiter
-import time
 
 st.set_page_config(page_title="Funil Prudential", layout="wide", page_icon="📊")
 
@@ -49,7 +48,7 @@ if profissao_sel != "Todos" and "Profissão" in df_filtrado.columns:
 
 st.success(f"**{len(df_filtrado)}** clientes após filtros")
 
-# ====================== BIG NUMBERS ======================
+# Big Numbers
 vendas_df = df_filtrado[df_filtrado["Vendeu apolice? "] == "sim"].copy()
 
 pa_medio = vendas_df["PA"].mean() if "PA" in vendas_df.columns and not vendas_df.empty else None
@@ -116,11 +115,10 @@ with tab2:
     recs = []
     data_col = "Data Coleta Recomendação" if "Data Coleta Recomendação" in df_filtrado.columns else "Data OI Realizado"
     
-    for col_qtd, col_data in [("Pegou Quantas Recomendações", data_col),
-                              ("Quantas recomendações no PC", data_col)]:
-        t = df_filtrado.dropna(subset=[col_qtd, col_data]).copy()
+    for col_qtd in ["Pegou Quantas Recomendações", "Quantas recomendações no PC"]:
+        t = df_filtrado.dropna(subset=[col_qtd, data_col]).copy()
         if not t.empty:
-            t["Data"] = pd.to_datetime(t[col_data], errors="coerce")
+            t["Data"] = pd.to_datetime(t[data_col], errors="coerce")
             t = t.dropna(subset=["Data"])
             t["Semana"] = t["Data"].dt.to_period("W").astype(str)
             t["Mes"] = t["Data"].dt.to_period("M").astype(str)
@@ -146,7 +144,6 @@ with tab3:
         vendas_df["Semana"] = vendas_df["Data"].dt.to_period("W").astype(str)
         vendas_df["Mes"] = vendas_df["Data"].dt.to_period("M").astype(str)
         
-        # Acumulado
         vendas_sem = vendas_df.groupby("Semana").size().reset_index(name="Vendas").sort_values("Semana")
         vendas_sem["Acumulado"] = vendas_sem["Vendas"].cumsum()
         
@@ -165,7 +162,6 @@ with tab3:
         fig_acum.update_layout(title="Vendas acumuladas", height=380)
         st.plotly_chart(fig_acum, use_container_width=True)
         
-        # Barras
         meses_venda = ["Todos"] + sorted(vendas_df["Mes"].dropna().unique().tolist())
         mes_venda = st.selectbox("Filtrar por mês", meses_venda)
         df_barra = vendas_df if mes_venda == "Todos" else vendas_df[vendas_df["Mes"] == mes_venda]
@@ -176,7 +172,6 @@ with tab3:
             fig_bar.update_traces(textposition="inside")
             st.plotly_chart(fig_bar, use_container_width=True)
     
-    # Gráfico de Profissão
     if "Profissão" in df_filtrado.columns:
         st.subheader("Clientes por Profissão")
         prof = df_filtrado["Profissão"].value_counts().reset_index()
@@ -189,15 +184,14 @@ with tab3:
         fig_prof.update_layout(height=max(350, len(prof) * 28))
         st.plotly_chart(fig_prof, use_container_width=True)
     
-    if not vendas_df.empty:
-        if "Data" in vendas_df.columns:
-            vendas_df["Dias desde emissão"] = (datetime.now() - vendas_df["Data"]).dt.days
-            vendas_df = vendas_df.sort_values("Data")
-            cols = ["Nome do Cliente", "Profissão", "Data Emissão Apolice", "Dias desde emissão", 
-                    "PA", "PA Mensal", "Renda Liquida", "Recomendante"]
-            cols = [c for c in cols if c in vendas_df.columns]
-            st.markdown("**Apólices emitidas** (mais antigas primeiro)")
-            st.dataframe(vendas_df[cols], use_container_width=True, height=350)
+    if not vendas_df.empty and "Data" in vendas_df.columns:
+        vendas_df["Dias desde emissão"] = (datetime.now() - vendas_df["Data"]).dt.days
+        vendas_df = vendas_df.sort_values("Data")
+        cols = ["Nome do Cliente", "Profissão", "Data Emissão Apolice", "Dias desde emissão", 
+                "PA", "PA Mensal", "Renda Liquida", "Recomendante"]
+        cols = [c for c in cols if c in vendas_df.columns]
+        st.markdown("**Apólices emitidas** (mais antigas primeiro)")
+        st.dataframe(vendas_df[cols], use_container_width=True, height=350)
 
 with tab4:
     com_apolice = df_filtrado[df_filtrado["Vendeu apolice? "] == "sim"].copy()
@@ -231,7 +225,7 @@ with tab5:
                         location = geocode(f"{endereco}, Pernambuco, Brasil")
                         if location:
                             return location.latitude, location.longitude
-                    except Exception:
+                    except:
                         pass
                     return None, None
                 
@@ -242,20 +236,15 @@ with tab5:
                 map_df = enderecos.dropna(subset=["lat", "lon"])
                 
                 if not map_df.empty:
-                    # Usa st.map (mais estável no Streamlit Cloud)
                     st.map(map_df[["lat", "lon"]], zoom=9, use_container_width=True)
-                    
                     st.caption(f"{len(map_df)} endereços localizados.")
-                    
-                    # Tabela com os endereços que deram certo
-                    st.dataframe(
-                        map_df[["Nome do Cliente", "Endereço da visita", "lat", "lon"]],
-                        use_container_width=True,
-                        height=300
-                    )
+                    st.dataframe(map_df[["Nome do Cliente", "Endereço da visita"]], use_container_width=True, height=300)
                 else:
-                    st.warning("Não foi possível geocodificar os endereços. Verifique o formato (ex: Rua X, 123, Bairro, Recife, PE).")
+                    st.warning("Não foi possível geocodificar os endereços.")
         else:
-            st.info("Nenhum endereço preenchido na coluna 'Endereço da visita'.")
+            st.info("Nenhum endereço preenchido.")
     else:
         st.warning("Coluna 'Endereço da visita' não encontrada.")
+
+with st.expander("Ver base filtrada completa"):
+    st.dataframe(df_filtrado, use_container_width=True)

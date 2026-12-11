@@ -4,10 +4,6 @@ import plotly.express as px
 import plotly.graph_objects as go
 import numpy as np
 from datetime import datetime
-from geopy.geocoders import Nominatim
-from geopy.extra.rate_limiter import RateLimiter
-from math import radians, sin, cos, sqrt, atan2
-import pydeck as pdk
 
 st.set_page_config(page_title="Funil Prudential", layout="wide", page_icon="📊")
 
@@ -25,6 +21,35 @@ df = pd.read_excel(uploaded_file)
 for col in ["Delay OI (Em dias)", "Delay PC"]:
     if col in df.columns:
         df[col] = df[col].where(df[col] >= 0, np.nan)
+
+# Classificação de Zona
+def classificar_zona(row):
+    cidade = str(row.get("Cidade", "")).strip().lower()
+    bairro = str(row.get("Bairro", "")).strip().lower()
+    
+    if "olinda" in cidade or "jaboatão" in cidade or "jaboatao" in cidade:
+        return "Olinda/Jaboatão"
+    
+    if "recife" in cidade:
+        zona_sul = ["boa viagem", "pina", "brasília teimosa", "imip", "ipsep", "boa vista", "são josé", "santo antônio"]
+        zona_norte = ["casa amarela", "casa forte", "poço da panela", "monteiro", "apipucos", "água fria", "arruda", "campina do barreto", "peixinhos", "córrego do jenipapo"]
+        zona_oeste = ["várzea", "caxangá", "curado", "ibura", "jordão", "barro", "coqueiral", "areias", "totó"]
+        zona_centro = ["boa vista", "derby", "graças", "aflitos", "espinheiro", "madalena", "ilha do leite", "santo amaro", "parnamirim"]
+        
+        if any(z in bairro for z in zona_sul):
+            return "Zona Sul"
+        elif any(z in bairro for z in zona_norte):
+            return "Zona Norte"
+        elif any(z in bairro for z in zona_oeste):
+            return "Zona Oeste"
+        elif any(z in bairro for z in zona_centro):
+            return "Centro / Zona Norte"
+        else:
+            return "Recife - Outros"
+    return "Outros"
+
+if "Cidade" in df.columns and "Bairro" in df.columns:
+    df["Zona"] = df.apply(classificar_zona, axis=1)
 
 with st.sidebar:
     st.header("Filtros")
@@ -49,9 +74,6 @@ if profissao_sel != "Todos" and "Profissão" in df_filtrado.columns:
     df_filtrado = df_filtrado[df_filtrado["Profissão"] == profissao_sel]
 
 st.success(f"**{len(df_filtrado)}** clientes após filtros")
-
-# Abas no topo
-tab1, tab2, tab3, tab5 = st.tabs(["Delays", "Recomendações", "Vendas", "Localização Clientes"])
 
 # Big Numbers
 vendas_df = df_filtrado[df_filtrado["Vendeu apolice? "] == "sim"].copy()
@@ -96,8 +118,8 @@ fig = go.Figure(go.Funnel(
 fig.update_layout(height=280, margin=dict(l=20, r=20, t=30, b=20))
 st.plotly_chart(fig, use_container_width=True)
 
-# Abas (apenas o conteúdo específico de cada uma)
-tab1, tab2, tab3, tab5 = st.tabs(["Delays", "Recomendações", "Vendas", "Localização Clientes"])
+# Abas (apenas as de baixo)
+tab1, tab2, tab3 = st.tabs(["Delays", "Recomendações", "Vendas"])
 
 with tab1:
     tipo = st.radio("Tipo de Delay", ["OI", "PC"], horizontal=True)
@@ -148,7 +170,6 @@ with tab2:
         semanal = rec_df.groupby(["Semana", "Semana_Inicio"])["Qtd"].sum().reset_index()
         semanal = semanal.sort_values("Semana_Inicio").tail(12)
         
-        # Cores: verde se >= 100
         semanal["Cor"] = semanal["Qtd"].apply(lambda x: "#22c55e" if x >= 100 else "#3b82f6")
         
         fig = px.bar(semanal, x="Semana", y="Qtd", text="Qtd", title="Recomendações por semana",
@@ -157,6 +178,17 @@ with tab2:
         fig.add_hline(y=100, line_dash="dash", line_color="red", annotation_text="Meta 100")
         fig.update_layout(xaxis_title="Semana (início na segunda)", showlegend=False)
         st.plotly_chart(fig, use_container_width=True)
+    
+    # Tabela de organização logística por Zona
+    st.subheader("Clientes por Zona (organização logística)")
+    if "Zona" in df_filtrado.columns:
+        cols_zona = ["Nome do Cliente", "Zona", "Bairro", "Cidade", "Data Coleta Recomendação", 
+                     "Recomendante", "Profissão", "Status TA"]
+        cols_zona = [c for c in cols_zona if c in df_filtrado.columns]
+        df_zona = df_filtrado[cols_zona].copy()
+        if "Data Coleta Recomendação" in df_zona.columns:
+            df_zona["Data Coleta Recomendação"] = pd.to_datetime(df_zona["Data Coleta Recomendação"], errors="coerce").dt.strftime("%d/%m/%Y")
+        st.dataframe(df_zona.sort_values("Zona"), use_container_width=True, height=400)
 
 with tab3:
     st.subheader("Evolução das Vendas")
@@ -168,7 +200,6 @@ with tab3:
         vendas_df["Semana"] = vendas_df["Semana_Inicio"].dt.strftime("%d/%m/%Y")
         vendas_df["Mes"] = vendas_df["Data"].dt.to_period("M").astype(str)
         
-        # Acumulado
         vendas_sem = vendas_df.groupby(["Semana", "Semana_Inicio"]).size().reset_index(name="Vendas")
         vendas_sem = vendas_sem.sort_values("Semana_Inicio")
         vendas_sem["Acumulado"] = vendas_sem["Vendas"].cumsum()
@@ -188,7 +219,6 @@ with tab3:
         fig_acum.update_layout(title="Vendas acumuladas", height=380, xaxis_title="Semana (início na segunda)")
         st.plotly_chart(fig_acum, use_container_width=True)
         
-        # Barras com meta 5
         meses_venda = ["Todos"] + sorted(vendas_df["Mes"].dropna().unique().tolist())
         mes_venda = st.selectbox("Filtrar por mês", meses_venda)
         df_barra = vendas_df if mes_venda == "Todos" else vendas_df[vendas_df["Mes"] == mes_venda]
@@ -226,157 +256,6 @@ with tab3:
         cols = [c for c in cols if c in vendas_df.columns]
         st.markdown("**Apólices emitidas** (mais antigas primeiro)")
         st.dataframe(vendas_df[cols], use_container_width=True, height=350)
-
-with tab5:
-    st.subheader("Localização Clientes Recomendados")
-    
-    colunas_end = ["Rua ou Avenida", "Bairro", "Cidade", "Estado", "Numero"]
-    colunas_necessarias = ["Data Coleta Recomendação"] + colunas_end
-    
-    if not all(col in df_filtrado.columns for col in colunas_necessarias):
-        st.warning("Colunas de endereço ou data não encontradas.")
-    else:
-        df_loc = df_filtrado.dropna(subset=["Data Coleta Recomendação"]).copy()
-        df_loc["Data"] = pd.to_datetime(df_loc["Data Coleta Recomendação"], errors="coerce")
-        df_loc = df_loc.dropna(subset=["Data"])
-        
-        if df_loc.empty:
-            st.info("Nenhum registro com data preenchida.")
-        else:
-            def montar_endereco(row):
-                partes = []
-                for col in ["Rua ou Avenida", "Numero", "Bairro", "Cidade", "Estado"]:
-                    if pd.notna(row.get(col)):
-                        partes.append(str(row[col]))
-                return ", ".join(partes)
-            
-            df_loc["Endereco_Completo"] = df_loc.apply(montar_endereco, axis=1)
-            df_loc = df_loc[df_loc["Endereco_Completo"].str.len() > 10]
-            
-            if df_loc.empty:
-                st.info("Nenhum endereço válido encontrado.")
-            else:
-                df_loc["Semana_Inicio"] = df_loc["Data"].dt.to_period("W-MON").dt.start_time
-                df_loc["Numero_Semana"] = df_loc["Semana_Inicio"].dt.isocalendar().week
-                df_loc["Semana"] = df_loc.apply(
-                    lambda row: f"Semana {int(row['Numero_Semana'])} - {row['Semana_Inicio'].strftime('%d/%m/%Y')}",
-                    axis=1
-                )
-                
-                semanas_df = df_loc[["Semana", "Semana_Inicio"]].drop_duplicates().sort_values("Semana_Inicio", ascending=False)
-                semanas = ["Todas"] + semanas_df["Semana"].tolist()
-                
-                semana_sel = st.selectbox("Selecionar semana (segunda a domingo)", semanas)
-                
-                if semana_sel != "Todas":
-                    df_loc = df_loc[df_loc["Semana"] == semana_sel]
-                
-                st.markdown(f"**{len(df_loc)}** clientes recomendados nesta semana")
-                
-                if not df_loc.empty:
-                    with st.spinner("Geocodificando endereços..."):
-                        geolocator = Nominatim(user_agent="prudential_funil_app")
-                        geocode = RateLimiter(geolocator.geocode, min_delay_seconds=1.2)
-                        
-                        def get_coords(endereco):
-                            try:
-                                location = geocode(f"{endereco}, Brasil")
-                                if location:
-                                    return location.latitude, location.longitude
-                            except:
-                                pass
-                            return None, None
-                        
-                        coords = df_loc["Endereco_Completo"].apply(get_coords)
-                        df_loc["lat"] = [c[0] for c in coords]
-                        df_loc["lon"] = [c[1] for c in coords]
-                        
-                        map_df = df_loc.dropna(subset=["lat", "lon"]).copy()
-                        
-                        if len(map_df) >= 1:
-                            def haversine(lat1, lon1, lat2, lon2):
-                                R = 6371
-                                dlat = radians(lat2 - lat1)
-                                dlon = radians(lon2 - lon1)
-                                a = sin(dlat/2)**2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlon/2)**2
-                                return R * 2 * atan2(sqrt(a), sqrt(1-a))
-                            
-                            if len(map_df) > 1:
-                                ordered = [0]
-                                remaining = set(range(1, len(map_df)))
-                                current = 0
-                                
-                                while remaining:
-                                    current_lat = map_df.iloc[current]["lat"]
-                                    current_lon = map_df.iloc[current]["lon"]
-                                    nearest = min(remaining, key=lambda i: haversine(
-                                        current_lat, current_lon,
-                                        map_df.iloc[i]["lat"], map_df.iloc[i]["lon"]
-                                    ))
-                                    ordered.append(nearest)
-                                    remaining.remove(nearest)
-                                    current = nearest
-                                
-                                map_df = map_df.iloc[ordered].reset_index(drop=True)
-                            
-                            tooltip = {
-                                "html": "<b>{Nome do Cliente}</b><br>{Endereco_Completo}<br><b>Recomendante:</b> {Recomendante}",
-                                "style": {"backgroundColor": "white", "color": "black", "fontSize": "13px"}
-                            }
-                            
-                            layer = pdk.Layer(
-                                "ScatterplotLayer",
-                                data=map_df,
-                                get_position=["lon", "lat"],
-                                get_color=[200, 30, 0, 200],
-                                get_radius=150,
-                                pickable=True,
-                            )
-                            
-                            view_state = pdk.ViewState(
-                                latitude=map_df["lat"].mean(),
-                                longitude=map_df["lon"].mean(),
-                                zoom=12,
-                                pitch=0,
-                            )
-                            
-                            r = pdk.Deck(
-                                layers=[layer],
-                                initial_view_state=view_state,
-                                tooltip=tooltip,
-                                map_style="road",
-                            )
-                            
-                            st.pydeck_chart(r, use_container_width=True)
-                            st.caption(f"{len(map_df)} endereços localizados. Passe o mouse sobre as bolinhas.")
-                            
-                            if len(map_df) > 1:
-                                st.subheader("Roteiro sugerido e tempo de deslocamento")
-                                distancias = []
-                                for i in range(len(map_df)-1):
-                                    d = haversine(
-                                        map_df.iloc[i]["lat"], map_df.iloc[i]["lon"],
-                                        map_df.iloc[i+1]["lat"], map_df.iloc[i+1]["lon"]
-                                    )
-                                    tempo_min = round((d / 20) * 60) + 4
-                                    distancias.append({
-                                        "De": map_df.iloc[i]["Nome do Cliente"],
-                                        "Para": map_df.iloc[i+1]["Nome do Cliente"],
-                                        "Distância (km)": round(d, 1),
-                                        "Tempo estimado (min)": tempo_min
-                                    })
-                                
-                                st.dataframe(pd.DataFrame(distancias), use_container_width=True)
-                                tempo_total = sum(x["Tempo estimado (min)"] for x in distancias)
-                                st.metric("Tempo total estimado de deslocamento", f"{tempo_total} minutos")
-                        
-                        if "Data Coleta Recomendação" in map_df.columns:
-                            map_df["Data Coleta Recomendação"] = pd.to_datetime(map_df["Data Coleta Recomendação"]).dt.strftime("%d/%m/%Y")
-                        
-                        cols_mostrar = ["Nome do Cliente", "Rua ou Avenida", "Numero", "Bairro", 
-                                        "Cidade", "Estado", "Apt", "Data Coleta Recomendação", "Recomendante"]
-                        cols_mostrar = [c for c in cols_mostrar if c in map_df.columns]
-                        st.dataframe(map_df[cols_mostrar], use_container_width=True, height=350)
 
 with st.expander("Ver base filtrada completa"):
     st.dataframe(df_filtrado, use_container_width=True)

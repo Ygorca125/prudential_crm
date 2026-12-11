@@ -253,6 +253,7 @@ with tab5:
                         from geopy.geocoders import Nominatim
                         from geopy.extra.rate_limiter import RateLimiter
                         from math import radians, sin, cos, sqrt, atan2
+                        import pydeck as pdk
                         
                         geolocator = Nominatim(user_agent="prudential_funil_app")
                         geocode = RateLimiter(geolocator.geocode, min_delay_seconds=1.2)
@@ -299,11 +300,39 @@ with tab5:
                                 
                                 map_df = map_df.iloc[ordered].reset_index(drop=True)
                             
-                            # Mapa estável
-                            st.map(map_df[["lat", "lon"]], zoom=11, use_container_width=True)
-                            st.caption(f"{len(map_df)} endereços localizados.")
+                            # Mapa com Pydeck (hover)
+                            tooltip = {
+                                "html": "<b>{Nome do Cliente}</b><br>{Endereco_Completo}<br><b>Recomendante:</b> {Recomendante}",
+                                "style": {"backgroundColor": "white", "color": "black", "fontSize": "13px"}
+                            }
                             
-                            # Tempo mais realista (20 km/h + margem)
+                            layer = pdk.Layer(
+                                "ScatterplotLayer",
+                                data=map_df,
+                                get_position=["lon", "lat"],
+                                get_color=[200, 30, 0, 200],
+                                get_radius=150,
+                                pickable=True,
+                            )
+                            
+                            view_state = pdk.ViewState(
+                                latitude=map_df["lat"].mean(),
+                                longitude=map_df["lon"].mean(),
+                                zoom=12,
+                                pitch=0,
+                            )
+                            
+                            r = pdk.Deck(
+                                layers=[layer],
+                                initial_view_state=view_state,
+                                tooltip=tooltip,
+                                map_style="road",
+                            )
+                            
+                            st.pydeck_chart(r, use_container_width=True)
+                            st.caption(f"{len(map_df)} endereços localizados. Passe o mouse sobre as bolinhas para ver os detalhes.")
+                            
+                            # Tempo de deslocamento
                             if len(map_df) > 1:
                                 st.subheader("Roteiro sugerido e tempo de deslocamento")
                                 distancias = []
@@ -312,7 +341,7 @@ with tab5:
                                         map_df.iloc[i]["lat"], map_df.iloc[i]["lon"],
                                         map_df.iloc[i+1]["lat"], map_df.iloc[i+1]["lon"]
                                     )
-                                    tempo_min = round((d / 20) * 60) + 4  # 20 km/h + 4 min de margem
+                                    tempo_min = round((d / 20) * 60) + 4
                                     distancias.append({
                                         "De": map_df.iloc[i]["Nome do Cliente"],
                                         "Para": map_df.iloc[i+1]["Nome do Cliente"],

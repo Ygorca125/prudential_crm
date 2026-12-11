@@ -222,48 +222,40 @@ with tab5:
         enderecos = df_filtrado[["Nome do Cliente", "Endereço da visita"]].dropna(subset=["Endereço da visita"]).copy()
         
         if not enderecos.empty:
-            with st.spinner("Geocodificando endereços (pode demorar alguns segundos)..."):
-                geolocator = Nominatim(user_agent="prudential_funil")
-                geocode = RateLimiter(geolocator.geocode, min_delay_seconds=1)
+            with st.spinner("Geocodificando endereços..."):
+                geolocator = Nominatim(user_agent="prudential_funil_app")
+                geocode = RateLimiter(geolocator.geocode, min_delay_seconds=1.2)
                 
                 def get_coords(endereco):
                     try:
-                        location = geocode(endereco + ", Pernambuco, Brasil")
+                        location = geocode(f"{endereco}, Pernambuco, Brasil")
                         if location:
                             return location.latitude, location.longitude
-                    except:
+                    except Exception:
                         pass
                     return None, None
                 
                 coords = enderecos["Endereço da visita"].apply(get_coords)
-                enderecos["lat"] = coords.apply(lambda x: x[0])
-                enderecos["lon"] = coords.apply(lambda x: x[1])
+                enderecos["lat"] = [c[0] for c in coords]
+                enderecos["lon"] = [c[1] for c in coords]
                 
                 map_df = enderecos.dropna(subset=["lat", "lon"])
                 
                 if not map_df.empty:
-                    fig_map = px.scatter_mapbox(
-                        map_df,
-                        lat="lat",
-                        lon="lon",
-                        hover_name="Nome do Cliente",
-                        hover_data=["Endereço da visita"],
-                        zoom=7,
-                        height=600,
-                        title="Localização dos Clientes em Pernambuco"
+                    # Usa st.map (mais estável no Streamlit Cloud)
+                    st.map(map_df[["lat", "lon"]], zoom=9, use_container_width=True)
+                    
+                    st.caption(f"{len(map_df)} endereços localizados.")
+                    
+                    # Tabela com os endereços que deram certo
+                    st.dataframe(
+                        map_df[["Nome do Cliente", "Endereço da visita", "lat", "lon"]],
+                        use_container_width=True,
+                        height=300
                     )
-                    fig_map.update_layout(
-                        mapbox_style="open-street-map",
-                        margin={"r":0,"t":40,"l":0,"b":0}
-                    )
-                    st.plotly_chart(fig_map, use_container_width=True)
-                    st.caption(f"{len(map_df)} endereços localizados com sucesso.")
                 else:
-                    st.warning("Não foi possível geocodificar os endereços.")
+                    st.warning("Não foi possível geocodificar os endereços. Verifique o formato (ex: Rua X, 123, Bairro, Recife, PE).")
         else:
-            st.info("Nenhum endereço preenchido.")
+            st.info("Nenhum endereço preenchido na coluna 'Endereço da visita'.")
     else:
         st.warning("Coluna 'Endereço da visita' não encontrada.")
-
-with st.expander("Ver base filtrada completa"):
-    st.dataframe(df_filtrado, use_container_width=True)

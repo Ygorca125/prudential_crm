@@ -6,6 +6,8 @@ import numpy as np
 from datetime import datetime
 from geopy.geocoders import Nominatim
 from geopy.extra.rate_limiter import RateLimiter
+from math import radians, sin, cos, sqrt, atan2
+import pydeck as pdk
 
 st.set_page_config(page_title="Funil Prudential", layout="wide", page_icon="📊")
 
@@ -91,7 +93,7 @@ fig.update_layout(height=400, margin=dict(l=20, r=20, t=20, b=20))
 st.plotly_chart(fig, use_container_width=True)
 
 # Abas
-tab1, tab2, tab3, tab4, tab5 = st.tabs(["Delays", "Recomendações", "Vendas", "Recomendantes", "Localização Clientes"])
+tab1, tab2, tab3, tab5 = st.tabs(["Delays", "Recomendações", "Vendas", "Localização Clientes"])
 
 with tab1:
     tipo = st.radio("Tipo de Delay", ["OI", "PC"], horizontal=True)
@@ -120,9 +122,10 @@ with tab2:
         if not t.empty:
             t["Data"] = pd.to_datetime(t[data_col], errors="coerce")
             t = t.dropna(subset=["Data"])
-            t["Semana"] = t["Data"].dt.to_period("W").astype(str)
+            t["Semana_Inicio"] = t["Data"].dt.to_period("W-MON").dt.start_time
+            t["Semana"] = t["Semana_Inicio"].dt.strftime("%d/%m/%Y")
             t["Mes"] = t["Data"].dt.to_period("M").astype(str)
-            recs.append(t[["Semana", "Mes", col_qtd]].rename(columns={col_qtd: "Qtd"}))
+            recs.append(t[["Semana", "Semana_Inicio", "Mes", col_qtd]].rename(columns={col_qtd: "Qtd"}))
     
     if recs:
         rec_df = pd.concat(recs)
@@ -130,9 +133,13 @@ with tab2:
         mes = st.selectbox("Mês", meses)
         if mes != "Todos":
             rec_df = rec_df[rec_df["Mes"] == mes]
-        semanal = rec_df.groupby("Semana")["Qtd"].sum().reset_index().tail(12)
+        
+        semanal = rec_df.groupby(["Semana", "Semana_Inicio"])["Qtd"].sum().reset_index()
+        semanal = semanal.sort_values("Semana_Inicio").tail(12)
+        
         fig = px.bar(semanal, x="Semana", y="Qtd", text="Qtd", title="Recomendações por semana")
         fig.update_traces(textposition="inside")
+        fig.update_layout(xaxis_title="Semana (início na segunda)")
         st.plotly_chart(fig, use_container_width=True)
 
 with tab3:
@@ -187,27 +194,12 @@ with tab3:
     if not vendas_df.empty and "Data" in vendas_df.columns:
         vendas_df["Dias desde emissão"] = (datetime.now() - vendas_df["Data"]).dt.days
         vendas_df = vendas_df.sort_values("Data")
+        vendas_df["Data Emissão Apolice"] = vendas_df["Data"].dt.strftime("%d/%m/%Y")
         cols = ["Nome do Cliente", "Profissão", "Data Emissão Apolice", "Dias desde emissão", 
                 "PA", "PA Mensal", "Renda Liquida", "Recomendante"]
         cols = [c for c in cols if c in vendas_df.columns]
         st.markdown("**Apólices emitidas** (mais antigas primeiro)")
         st.dataframe(vendas_df[cols], use_container_width=True, height=350)
-
-with tab4:
-    com_apolice = df_filtrado[df_filtrado["Vendeu apolice? "] == "sim"].copy()
-    if not com_apolice.empty:
-        com_apolice["Total Recomendações"] = (
-            com_apolice.get("Pegou Quantas Recomendações", 0).fillna(0) +
-            com_apolice.get("Quantas recomendações no PC", 0).fillna(0)
-        )
-        poucas = com_apolice[com_apolice["Total Recomendações"] < 5]
-        if not poucas.empty and "Data Emissão Apolice" in poucas.columns:
-            poucas["Data Emissão Apolice"] = pd.to_datetime(poucas["Data Emissão Apolice"])
-            poucas["Dias desde emissão"] = (datetime.now() - poucas["Data Emissão Apolice"]).dt.days
-            poucas = poucas.sort_values("Data Emissão Apolice")
-            cols = ["Nome do Cliente", "Data Emissão Apolice", "Dias desde emissão", "Total Recomendações", "PA", "Renda Liquida"]
-            cols = [c for c in cols if c in poucas.columns]
-            st.dataframe(poucas[cols], use_container_width=True, height=400)
 
 with tab5:
     st.subheader("Localização Clientes Recomendados")
@@ -250,11 +242,6 @@ with tab5:
                 
                 if not df_loc.empty:
                     with st.spinner("Geocodificando endereços..."):
-                        from geopy.geocoders import Nominatim
-                        from geopy.extra.rate_limiter import RateLimiter
-                        from math import radians, sin, cos, sqrt, atan2
-                        import pydeck as pdk
-                        
                         geolocator = Nominatim(user_agent="prudential_funil_app")
                         geocode = RateLimiter(geolocator.geocode, min_delay_seconds=1.2)
                         
@@ -274,7 +261,6 @@ with tab5:
                         map_df = df_loc.dropna(subset=["lat", "lon"]).copy()
                         
                         if len(map_df) >= 1:
-                            # Ordena do mais próximo ao mais distante
                             def haversine(lat1, lon1, lat2, lon2):
                                 R = 6371
                                 dlat = radians(lat2 - lat1)
@@ -300,7 +286,7 @@ with tab5:
                                 
                                 map_df = map_df.iloc[ordered].reset_index(drop=True)
                             
-                            # Mapa com Pydeck (hover)
+                            # Mapa com hover
                             tooltip = {
                                 "html": "<b>{Nome do Cliente}</b><br>{Endereco_Completo}<br><b>Recomendante:</b> {Recomendante}",
                                 "style": {"backgroundColor": "white", "color": "black", "fontSize": "13px"}
@@ -330,9 +316,8 @@ with tab5:
                             )
                             
                             st.pydeck_chart(r, use_container_width=True)
-                            st.caption(f"{len(map_df)} endereços localizados. Passe o mouse sobre as bolinhas para ver os detalhes.")
+                            st.caption(f"{len(map_df)} endereços localizados. Passe o mouse sobre as bolinhas.")
                             
-                            # Tempo de deslocamento
                             if len(map_df) > 1:
                                 st.subheader("Roteiro sugerido e tempo de deslocamento")
                                 distancias = []
@@ -353,8 +338,13 @@ with tab5:
                                 tempo_total = sum(x["Tempo estimado (min)"] for x in distancias)
                                 st.metric("Tempo total estimado de deslocamento", f"{tempo_total} minutos")
                         
-                        # Tabela ordenada
+                        if "Data Coleta Recomendação" in map_df.columns:
+                            map_df["Data Coleta Recomendação"] = pd.to_datetime(map_df["Data Coleta Recomendação"]).dt.strftime("%d/%m/%Y")
+                        
                         cols_mostrar = ["Nome do Cliente", "Rua ou Avenida", "Numero", "Bairro", 
                                         "Cidade", "Estado", "Apt", "Data Coleta Recomendação", "Recomendante"]
                         cols_mostrar = [c for c in cols_mostrar if c in map_df.columns]
                         st.dataframe(map_df[cols_mostrar], use_container_width=True, height=350)
+
+with st.expander("Ver base filtrada completa"):
+    st.dataframe(df_filtrado, use_container_width=True)

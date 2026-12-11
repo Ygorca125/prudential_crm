@@ -53,7 +53,7 @@ st.success(f"**{len(df_filtrado)}** clientes após filtros")
 # Abas no topo
 tab1, tab2, tab3, tab5 = st.tabs(["Delays", "Recomendações", "Vendas", "Localização Clientes"])
 
-# Big Numbers (fora das abas)
+# Big Numbers
 vendas_df = df_filtrado[df_filtrado["Vendeu apolice? "] == "sim"].copy()
 
 pa_medio = vendas_df["PA"].mean() if "PA" in vendas_df.columns and not vendas_df.empty else None
@@ -83,7 +83,7 @@ k3.metric("OI Realizado", oi_real)
 k4.metric("PC Realizado", pc_real)
 k5.metric("Vendas", vendas)
 
-# Funil horizontal profissional
+# Funil horizontal
 st.subheader("Funil de Conversão")
 cores = ["#1e40af", "#2563eb", "#3b82f6", "#60a5fa", "#93c5fd"]
 fig = go.Figure(go.Funnel(
@@ -93,12 +93,11 @@ fig = go.Figure(go.Funnel(
     marker=dict(color=cores),
     orientation="h"
 ))
-fig.update_layout(
-    height=280,
-    margin=dict(l=20, r=20, t=30, b=20),
-    font=dict(size=12)
-)
+fig.update_layout(height=280, margin=dict(l=20, r=20, t=30, b=20))
 st.plotly_chart(fig, use_container_width=True)
+
+# Abas (apenas o conteúdo específico de cada uma)
+tab1, tab2, tab3, tab5 = st.tabs(["Delays", "Recomendações", "Vendas", "Localização Clientes"])
 
 with tab1:
     tipo = st.radio("Tipo de Delay", ["OI", "PC"], horizontal=True)

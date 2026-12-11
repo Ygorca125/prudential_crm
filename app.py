@@ -46,14 +46,19 @@ if profissao_sel != "Todos" and "Profissão" in df_filtrado.columns:
 
 st.success(f"**{len(df_filtrado)}** clientes após filtros")
 
-# Big Numbers
+# ====================== BIG NUMBERS ======================
 vendas_df = df_filtrado[df_filtrado["Vendeu apolice? "] == "sim"].copy()
-renda_media = vendas_df["Renda Liquida"].mean() if "Renda Liquida" in vendas_df.columns and not vendas_df.empty else None
 
-c1, c2, c3 = st.columns(3)
-c1.metric("Clientes na carteira", len(df_filtrado))
-c2.metric("Apólices vendidas", len(vendas_df))
-c3.metric("Renda média líquida", f"R$ {renda_media:,.0f}".replace(",", ".") if pd.notna(renda_media) else "—")
+pa_medio = vendas_df["PA"].mean() if "PA" in vendas_df.columns and not vendas_df.empty else None
+pa_mensal_medio = vendas_df["PA Mensal"].mean() if "PA Mensal" in vendas_df.columns and not vendas_df.empty else None
+renda_media = vendas_df["Renda Liquida"].mean() if "Renda Liquida" in vendas_df.columns and not vendas_df.empty else None
+taxa_conversao = len(vendas_df) / len(df_filtrado) * 100 if len(df_filtrado) > 0 else 0
+
+c1, c2, c3, c4 = st.columns(4)
+c1.metric("PA Médio", f"R$ {pa_medio:,.0f}".replace(",", ".") if pd.notna(pa_medio) else "—")
+c2.metric("PA Mensal Médio", f"R$ {pa_mensal_medio:,.0f}".replace(",", ".") if pd.notna(pa_mensal_medio) else "—")
+c3.metric("Renda Média Líquida", f"R$ {renda_media:,.0f}".replace(",", ".") if pd.notna(renda_media) else "—")
+c4.metric("Taxa de Conversão", f"{taxa_conversao:.1f}%")
 
 # KPIs do Funil
 st.subheader("Indicadores do Funil")
@@ -83,7 +88,7 @@ fig = go.Figure(go.Funnel(
 fig.update_layout(height=400, margin=dict(l=20, r=20, t=20, b=20))
 st.plotly_chart(fig, use_container_width=True)
 
-# Abas (sem Profissão)
+# Abas
 tab1, tab2, tab3, tab4 = st.tabs(["Delays", "Recomendações", "Vendas", "Recomendantes"])
 
 with tab1:
@@ -164,7 +169,7 @@ with tab3:
             fig_bar.update_traces(textposition="inside")
             st.plotly_chart(fig_bar, use_container_width=True)
     
-    # Gráfico de Profissão (movido para cá)
+    # Gráfico de Profissão
     if "Profissão" in df_filtrado.columns:
         st.subheader("Clientes por Profissão")
         prof = df_filtrado["Profissão"].value_counts().reset_index()
@@ -178,16 +183,11 @@ with tab3:
         st.plotly_chart(fig_prof, use_container_width=True)
     
     if not vendas_df.empty:
-        c1, c2 = st.columns(2)
-        if "PA" in vendas_df.columns:
-            c1.metric("Ticket Médio", f"R$ {vendas_df['PA'].mean():,.0f}".replace(",", "."))
-        if "PA Mensal" in vendas_df.columns:
-            c2.metric("PA Mensal Médio", f"R$ {vendas_df['PA Mensal'].mean():,.0f}".replace(",", "."))
-        
         if "Data" in vendas_df.columns:
             vendas_df["Dias desde emissão"] = (datetime.now() - vendas_df["Data"]).dt.days
             vendas_df = vendas_df.sort_values("Data")
-            cols = ["Nome do Cliente", "Data Emissão Apolice", "Dias desde emissão", "PA", "PA Mensal", "Renda Liquida", "Recomendante"]
+            cols = ["Nome do Cliente", "Profissão", "Data Emissão Apolice", "Dias desde emissão", 
+                    "PA", "PA Mensal", "Renda Liquida", "Recomendante"]
             cols = [c for c in cols if c in vendas_df.columns]
             st.markdown("**Apólices emitidas** (mais antigas primeiro)")
             st.dataframe(vendas_df[cols], use_container_width=True, height=350)

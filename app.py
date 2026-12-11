@@ -118,7 +118,7 @@ fig = go.Figure(go.Funnel(
 fig.update_layout(height=280, margin=dict(l=20, r=20, t=30, b=20))
 st.plotly_chart(fig, use_container_width=True)
 
-# Abas (apenas as de baixo)
+# Abas
 tab1, tab2, tab3 = st.tabs(["Delays", "Recomendações", "Vendas"])
 
 with tab1:
@@ -147,48 +147,63 @@ with tab1:
 
 with tab2:
     st.subheader("Recomendações")
-    recs = []
+    
     data_col = "Data Coleta Recomendação" if "Data Coleta Recomendação" in df_filtrado.columns else "Data OI Realizado"
     
-    for col_qtd in ["Pegou Quantas Recomendações", "Quantas recomendações no PC"]:
-        t = df_filtrado.dropna(subset=[col_qtd, data_col]).copy()
-        if not t.empty:
-            t["Data"] = pd.to_datetime(t[data_col], errors="coerce")
-            t = t.dropna(subset=["Data"])
-            t["Semana_Inicio"] = t["Data"].dt.to_period("W-MON").dt.start_time
-            t["Semana"] = t["Semana_Inicio"].dt.strftime("%d/%m/%Y")
-            t["Mes"] = t["Data"].dt.to_period("M").astype(str)
-            recs.append(t[["Semana", "Semana_Inicio", "Mes", col_qtd]].rename(columns={col_qtd: "Qtd"}))
-    
-    if recs:
-        rec_df = pd.concat(recs)
-        meses = ["Todos"] + sorted(rec_df["Mes"].dropna().unique().tolist())
-        mes = st.selectbox("Mês", meses)
-        if mes != "Todos":
-            rec_df = rec_df[rec_df["Mes"] == mes]
+    df_rec = df_filtrado.dropna(subset=[data_col]).copy()
+    if not df_rec.empty:
+        df_rec["Data"] = pd.to_datetime(df_rec[data_col], errors="coerce")
+        df_rec = df_rec.dropna(subset=["Data"])
+        df_rec["Semana_Inicio"] = df_rec["Data"].dt.to_period("W-MON").dt.start_time
+        df_rec["Numero_Semana"] = df_rec["Semana_Inicio"].dt.isocalendar().week
+        df_rec["Semana_Label"] = df_rec.apply(
+            lambda row: f"Semana {int(row['Numero_Semana'])} - {row['Semana_Inicio'].strftime('%d/%m/%Y')}",
+            axis=1
+        )
         
-        semanal = rec_df.groupby(["Semana", "Semana_Inicio"])["Qtd"].sum().reset_index()
-        semanal = semanal.sort_values("Semana_Inicio").tail(12)
+        semanas_df = df_rec[["Semana_Label", "Semana_Inicio"]].drop_duplicates().sort_values("Semana_Inicio", ascending=False)
+        semanas = ["Todas"] + semanas_df["Semana_Label"].tolist()
         
-        semanal["Cor"] = semanal["Qtd"].apply(lambda x: "#22c55e" if x >= 100 else "#3b82f6")
+        semana_sel = st.selectbox("Filtrar por semana", semanas)
         
-        fig = px.bar(semanal, x="Semana", y="Qtd", text="Qtd", title="Recomendações por semana",
-                     color="Cor", color_discrete_map="identity")
-        fig.update_traces(textposition="inside")
-        fig.add_hline(y=100, line_dash="dash", line_color="red", annotation_text="Meta 100")
-        fig.update_layout(xaxis_title="Semana (início na segunda)", showlegend=False)
-        st.plotly_chart(fig, use_container_width=True)
-    
-    # Tabela de organização logística por Zona
-    st.subheader("Clientes por Zona (organização logística)")
-    if "Zona" in df_filtrado.columns:
-        cols_zona = ["Nome do Cliente", "Zona", "Bairro", "Cidade", "Data Coleta Recomendação", 
-                     "Recomendante", "Profissão", "Status TA"]
-        cols_zona = [c for c in cols_zona if c in df_filtrado.columns]
-        df_zona = df_filtrado[cols_zona].copy()
-        if "Data Coleta Recomendação" in df_zona.columns:
-            df_zona["Data Coleta Recomendação"] = pd.to_datetime(df_zona["Data Coleta Recomendação"], errors="coerce").dt.strftime("%d/%m/%Y")
-        st.dataframe(df_zona.sort_values("Zona"), use_container_width=True, height=400)
+        if semana_sel != "Todas":
+            df_rec = df_rec[df_rec["Semana_Label"] == semana_sel]
+        
+        # Gráfico
+        recs = []
+        for col_qtd in ["Pegou Quantas Recomendações", "Quantas recomendações no PC"]:
+            if col_qtd in df_rec.columns:
+                t = df_rec.dropna(subset=[col_qtd]).copy()
+                if not t.empty:
+                    recs.append(t[["Semana_Label", "Semana_Inicio", col_qtd]].rename(columns={col_qtd: "Qtd"}))
+        
+        if recs:
+            rec_df = pd.concat(recs)
+            semanal = rec_df.groupby(["Semana_Label", "Semana_Inicio"])["Qtd"].sum().reset_index()
+            semanal = semanal.sort_values("Semana_Inicio")
+            
+            semanal["Cor"] = semanal["Qtd"].apply(lambda x: "#22c55e" if x >= 100 else "#3b82f6")
+            
+            fig = px.bar(semanal, x="Semana_Label", y="Qtd", text="Qtd", 
+                         title="Recomendações por semana",
+                         color="Cor", color_discrete_map="identity")
+            fig.update_traces(textposition="inside")
+            fig.add_hline(y=100, line_dash="dash", line_color="red", annotation_text="Meta 100")
+            fig.update_layout(xaxis_title="Semana", showlegend=False, xaxis_tickangle=-45)
+            st.plotly_chart(fig, use_container_width=True)
+        
+        # Tabela de Zona filtrada
+        st.subheader("Clientes por Zona (organização logística)")
+        if "Zona" in df_rec.columns:
+            cols_zona = ["Nome do Cliente", "Zona", "Bairro", "Cidade", "Data Coleta Recomendação", 
+                         "Recomendante", "Profissão", "Status TA"]
+            cols_zona = [c for c in cols_zona if c in df_rec.columns]
+            df_zona = df_rec[cols_zona].copy()
+            if "Data Coleta Recomendação" in df_zona.columns:
+                df_zona["Data Coleta Recomendação"] = pd.to_datetime(df_zona["Data Coleta Recomendação"], errors="coerce").dt.strftime("%d/%m/%Y")
+            st.dataframe(df_zona.sort_values("Zona"), use_container_width=True, height=400)
+    else:
+        st.info("Nenhum dado de recomendação disponível.")
 
 with tab3:
     st.subheader("Evolução das Vendas")

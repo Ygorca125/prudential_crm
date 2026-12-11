@@ -105,11 +105,18 @@ with tab1:
     
     temp = df_filtrado.dropna(subset=[col_delay, col_data]).copy()
     if not temp.empty:
-        temp["Semana"] = pd.to_datetime(temp[col_data]).dt.to_period("W").astype(str)
+        temp["Data"] = pd.to_datetime(temp[col_data], errors="coerce")
+        temp = temp.dropna(subset=["Data"])
+        temp["Semana_Inicio"] = temp["Data"].dt.to_period("W-MON").dt.start_time
+        temp["Semana"] = temp["Semana_Inicio"].dt.strftime("%d/%m/%Y")
         temp["Tem Delay"] = temp[col_delay] > 0
-        resumo = temp.groupby("Semana")["Tem Delay"].sum().reset_index().tail(12)
+        
+        resumo = temp.groupby(["Semana", "Semana_Inicio"])["Tem Delay"].sum().reset_index()
+        resumo = resumo.sort_values("Semana_Inicio").tail(12)
+        
         fig = px.bar(resumo, x="Semana", y="Tem Delay", text="Tem Delay", title=f"Delays {tipo} por semana")
         fig.update_traces(textposition="inside")
+        fig.update_layout(xaxis_title="Semana (início na segunda)")
         st.plotly_chart(fig, use_container_width=True)
 
 with tab2:
@@ -148,10 +155,13 @@ with tab3:
     if not vendas_df.empty and "Data Emissão Apolice" in vendas_df.columns:
         vendas_df["Data"] = pd.to_datetime(vendas_df["Data Emissão Apolice"], errors="coerce")
         vendas_df = vendas_df.dropna(subset=["Data"])
-        vendas_df["Semana"] = vendas_df["Data"].dt.to_period("W").astype(str)
+        vendas_df["Semana_Inicio"] = vendas_df["Data"].dt.to_period("W-MON").dt.start_time
+        vendas_df["Semana"] = vendas_df["Semana_Inicio"].dt.strftime("%d/%m/%Y")
         vendas_df["Mes"] = vendas_df["Data"].dt.to_period("M").astype(str)
         
-        vendas_sem = vendas_df.groupby("Semana").size().reset_index(name="Vendas").sort_values("Semana")
+        # Acumulado
+        vendas_sem = vendas_df.groupby(["Semana", "Semana_Inicio"]).size().reset_index(name="Vendas")
+        vendas_sem = vendas_sem.sort_values("Semana_Inicio")
         vendas_sem["Acumulado"] = vendas_sem["Vendas"].cumsum()
         
         fig_acum = go.Figure()
@@ -166,17 +176,20 @@ with tab3:
                 text=f"<b>{int(ultimo['Acumulado'])}</b>",
                 showarrow=True, arrowhead=2, ax=40, ay=-30
             )
-        fig_acum.update_layout(title="Vendas acumuladas", height=380)
+        fig_acum.update_layout(title="Vendas acumuladas", height=380, xaxis_title="Semana (início na segunda)")
         st.plotly_chart(fig_acum, use_container_width=True)
         
+        # Barras
         meses_venda = ["Todos"] + sorted(vendas_df["Mes"].dropna().unique().tolist())
         mes_venda = st.selectbox("Filtrar por mês", meses_venda)
         df_barra = vendas_df if mes_venda == "Todos" else vendas_df[vendas_df["Mes"] == mes_venda]
         
         if not df_barra.empty:
-            barras = df_barra.groupby("Semana").size().reset_index(name="Vendas").sort_values("Semana").tail(12)
+            barras = df_barra.groupby(["Semana", "Semana_Inicio"]).size().reset_index(name="Vendas")
+            barras = barras.sort_values("Semana_Inicio").tail(12)
             fig_bar = px.bar(barras, x="Semana", y="Vendas", text="Vendas", title="Vendas por semana")
             fig_bar.update_traces(textposition="inside")
+            fig_bar.update_layout(xaxis_title="Semana (início na segunda)")
             st.plotly_chart(fig_bar, use_container_width=True)
     
     if "Profissão" in df_filtrado.columns:

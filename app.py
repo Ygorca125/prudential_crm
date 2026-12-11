@@ -26,14 +26,23 @@ with st.sidebar:
     st.header("Filtros")
     recomendantes = ["Todos"] + sorted(df["Recomendante"].dropna().unique().tolist())
     recomendante_sel = st.selectbox("Recomendante", recomendantes)
+    
     status_ta_opts = ["Todos"] + sorted(df["Status TA"].dropna().unique().tolist())
     status_ta_sel = st.selectbox("Status TA", status_ta_opts)
+    
+    if "Profissão" in df.columns:
+        profissoes = ["Todos"] + sorted(df["Profissão"].dropna().unique().tolist())
+        profissao_sel = st.selectbox("Profissão", profissoes)
+    else:
+        profissao_sel = "Todos"
 
 df_filtrado = df.copy()
 if recomendante_sel != "Todos":
     df_filtrado = df_filtrado[df_filtrado["Recomendante"] == recomendante_sel]
 if status_ta_sel != "Todos":
     df_filtrado = df_filtrado[df_filtrado["Status TA"] == status_ta_sel]
+if profissao_sel != "Todos" and "Profissão" in df_filtrado.columns:
+    df_filtrado = df_filtrado[df_filtrado["Profissão"] == profissao_sel]
 
 st.success(f"**{len(df_filtrado)}** clientes após filtros")
 
@@ -74,8 +83,8 @@ fig = go.Figure(go.Funnel(
 fig.update_layout(height=400, margin=dict(l=20, r=20, t=20, b=20))
 st.plotly_chart(fig, use_container_width=True)
 
-# Abas
-tab1, tab2, tab3, tab4, tab5 = st.tabs(["Delays", "Recomendações", "Vendas", "Recomendantes", "Profissão"])
+# Abas (sem Profissão)
+tab1, tab2, tab3, tab4 = st.tabs(["Delays", "Recomendações", "Vendas", "Recomendantes"])
 
 with tab1:
     tipo = st.radio("Tipo de Delay", ["OI", "PC"], horizontal=True)
@@ -155,6 +164,19 @@ with tab3:
             fig_bar.update_traces(textposition="inside")
             st.plotly_chart(fig_bar, use_container_width=True)
     
+    # Gráfico de Profissão (movido para cá)
+    if "Profissão" in df_filtrado.columns:
+        st.subheader("Clientes por Profissão")
+        prof = df_filtrado["Profissão"].value_counts().reset_index()
+        prof.columns = ["Profissão", "Quantidade"]
+        prof = prof.sort_values("Quantidade", ascending=True)
+        
+        fig_prof = px.bar(prof, x="Quantidade", y="Profissão", orientation="h",
+                          text="Quantidade", title="Distribuição por Profissão")
+        fig_prof.update_traces(textposition="outside")
+        fig_prof.update_layout(height=max(350, len(prof) * 28))
+        st.plotly_chart(fig_prof, use_container_width=True)
+    
     if not vendas_df.empty:
         c1, c2 = st.columns(2)
         if "PA" in vendas_df.columns:
@@ -185,22 +207,6 @@ with tab4:
             cols = ["Nome do Cliente", "Data Emissão Apolice", "Dias desde emissão", "Total Recomendações", "PA", "Renda Liquida"]
             cols = [c for c in cols if c in poucas.columns]
             st.dataframe(poucas[cols], use_container_width=True, height=400)
-
-with tab5:
-    st.subheader("Distribuição por Profissão")
-    
-    if "Profissão" in df_filtrado.columns:
-        prof = df_filtrado["Profissão"].value_counts().reset_index()
-        prof.columns = ["Profissão", "Quantidade"]
-        prof = prof.sort_values("Quantidade", ascending=True)
-        
-        fig = px.bar(prof, x="Quantidade", y="Profissão", orientation="h",
-                     text="Quantidade", title="Clientes por Profissão")
-        fig.update_traces(textposition="outside")
-        fig.update_layout(height=max(400, len(prof) * 28), margin=dict(l=10, r=10, t=40, b=10))
-        st.plotly_chart(fig, use_container_width=True)
-    else:
-        st.warning("Coluna 'Profissão' não encontrada na base.")
 
 with st.expander("Ver base filtrada completa"):
     st.dataframe(df_filtrado, use_container_width=True)

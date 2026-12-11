@@ -5,7 +5,6 @@ import plotly.graph_objects as go
 import numpy as np
 from datetime import datetime
 
-# ====================== CONFIGURAÇÃO DA PÁGINA ======================
 st.set_page_config(
     page_title="Funil Prudential",
     layout="wide",
@@ -13,39 +12,17 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# CSS personalizado para visual mais profissional
 st.markdown("""
 <style>
-    .main {
-        padding-top: 1rem;
-    }
-    .metric-card {
-        background-color: #f8f9fa;
-        border-radius: 10px;
-        padding: 1rem;
-        border-left: 4px solid #1f77b4;
-    }
-    h1, h2, h3 {
-        font-weight: 600;
-    }
-    .stTabs [data-baseweb="tab-list"] {
-        gap: 8px;
-    }
-    .stTabs [data-baseweb="tab"] {
-        height: 40px;
-        border-radius: 6px 6px 0 0;
-    }
+    .main { padding-top: 1rem; }
+    h1, h2, h3 { font-weight: 600; }
 </style>
 """, unsafe_allow_html=True)
 
 st.title("📊 Funil de Vendas")
 st.caption("Prudential Life Planner • Análise operacional")
 
-uploaded_file = st.file_uploader(
-    "Carregar base de clientes", 
-    type=["xlsx", "xls"],
-    help="Arquivo Excel no formato padrão do funil"
-)
+uploaded_file = st.file_uploader("Carregar base de clientes", type=["xlsx", "xls"])
 
 if uploaded_file is None:
     st.info("Faça o upload do Excel para começar a análise.")
@@ -53,25 +30,19 @@ if uploaded_file is None:
 
 df = pd.read_excel(uploaded_file)
 
-# Tratamento de Delay negativo
 for col in ["Delay OI (Em dias)", "Delay PC"]:
     if col in df.columns:
         df[col] = df[col].where(df[col] >= 0, np.nan)
 
-# ====================== SIDEBAR ======================
 with st.sidebar:
     st.header("Filtros")
-    
     recomendantes = ["Todos"] + sorted(df["Recomendante"].dropna().unique().tolist())
     recomendante_sel = st.selectbox("Recomendante", recomendantes)
-    
     status_ta_opts = ["Todos"] + sorted(df["Status TA"].dropna().unique().tolist())
     status_ta_sel = st.selectbox("Status TA", status_ta_opts)
-    
     st.divider()
     st.metric("Total na base", len(df))
 
-# Aplicar filtros
 df_filtrado = df.copy()
 if recomendante_sel != "Todos":
     df_filtrado = df_filtrado[df_filtrado["Recomendante"] == recomendante_sel]
@@ -96,19 +67,25 @@ kpi3.metric("OI Realizado", oi_real)
 kpi4.metric("PC Realizado", pc_real)
 kpi5.metric("Vendas", vendas, f"{vendas/total*100:.0f}%" if total else "")
 
-# ====================== FUNIL ======================
+# ====================== FUNIL (2D limpo) ======================
 st.subheader("Funil de Conversão")
 
 col_funil, col_conv = st.columns([2.2, 1])
 
 with col_funil:
+    cores = ["#3b82f6", "#60a5fa", "#34d399", "#f87171", "#a78bfa"]
     fig = go.Figure(go.Funnel(
         y=["Total", "Falou no TA", "OI Realizado", "PC Realizado", "Venda"],
         x=[total, falou, oi_real, pc_real, vendas],
         textinfo="value+percent initial",
-        marker={"color": ["#2563eb", "#f97316", "#16a34a", "#dc2626", "#7c3aed"]}
+        marker=dict(color=cores, line=dict(width=0)),
+        connector={"line": {"color": "rgba(0,0,0,0)"}}
     ))
-    fig.update_layout(height=420, margin=dict(l=10, r=10, t=10, b=10))
+    fig.update_layout(
+        height=420,
+        margin=dict(l=10, r=10, t=10, b=10),
+        showlegend=False
+    )
     st.plotly_chart(fig, use_container_width=True)
 
 with col_conv:
@@ -129,12 +106,11 @@ with col_conv:
 
 # ====================== ABAS ======================
 tab_delay, tab_rec, tab_venda, tab_recom = st.tabs([
-    "Delays", "Recomendações", "Vendas & Motivos", "Recomendantes"
+    "Delays", "Recomendações", "Vendas", "Recomendantes"
 ])
 
 with tab_delay:
     tipo = st.radio("Tipo de Delay", ["OI", "PC"], horizontal=True)
-    
     col_delay = "Delay OI (Em dias)" if tipo == "OI" else "Delay PC"
     col_data = "Data OI Realizado" if tipo == "OI" else "Data realização do PC"
     
@@ -146,7 +122,6 @@ with tab_delay:
         temp["Semana"] = pd.to_datetime(temp[col_data]).dt.to_period("W").astype(str)
         temp["Tem Delay"] = temp[col_delay] > 0
         resumo = temp.groupby("Semana")["Tem Delay"].sum().reset_index().tail(12)
-        
         fig = px.bar(resumo, x="Semana", y="Tem Delay", text="Tem Delay",
                      title=f"Delays {tipo} por semana (últimas 12)")
         fig.update_traces(textposition="inside")
@@ -170,10 +145,8 @@ with tab_rec:
         rec_df = pd.concat(recs)
         meses = ["Todos"] + sorted(rec_df["Mes"].unique())
         mes = st.selectbox("Mês", meses)
-        
         if mes != "Todos":
             rec_df = rec_df[rec_df["Mes"] == mes]
-        
         semanal = rec_df.groupby("Semana")["Qtd"].sum().reset_index().tail(12)
         fig = px.bar(semanal, x="Semana", y="Qtd", text="Qtd",
                      title="Total de recomendações por semana")
@@ -182,8 +155,43 @@ with tab_rec:
         st.plotly_chart(fig, use_container_width=True)
 
 with tab_venda:
+    st.subheader("Evolução das Vendas")
+    
     vendas_df = df_filtrado[df_filtrado["Vendeu apolice? "] == "sim"].copy()
     
+    if not vendas_df.empty and "Data Emissão Apolice" in vendas_df.columns:
+        vendas_df["Data"] = pd.to_datetime(vendas_df["Data Emissão Apolice"])
+        vendas_df["Semana"] = vendas_df["Data"].dt.to_period("W").astype(str)
+        vendas_df["Mes"] = vendas_df["Data"].dt.to_period("M").astype(str)
+        
+        # Acumulado (linha)
+        vendas_sem = vendas_df.groupby("Semana").size().reset_index(name="Vendas")
+        vendas_sem = vendas_sem.sort_values("Semana")
+        vendas_sem["Acumulado"] = vendas_sem["Vendas"].cumsum()
+        
+        fig_acum = px.line(vendas_sem, x="Semana", y="Acumulado", markers=True,
+                           title="Vendas acumuladas ao longo das semanas")
+        fig_acum.update_layout(height=380)
+        st.plotly_chart(fig_acum, use_container_width=True)
+        
+        # Barras por semana (últimas 12 + filtro mês)
+        meses_venda = ["Todos"] + sorted(vendas_df["Mes"].unique().tolist())
+        mes_venda = st.selectbox("Filtrar por mês (barras)", meses_venda)
+        
+        df_barra = vendas_df.copy()
+        if mes_venda != "Todos":
+            df_barra = df_barra[df_barra["Mes"] == mes_venda]
+        
+        barras = df_barra.groupby("Semana").size().reset_index(name="Vendas")
+        barras = barras.sort_values("Semana").tail(12)
+        
+        fig_bar = px.bar(barras, x="Semana", y="Vendas", text="Vendas",
+                         title="Quantidade de vendas por semana (últimas 12)")
+        fig_bar.update_traces(textposition="inside")
+        fig_bar.update_layout(height=380)
+        st.plotly_chart(fig_bar, use_container_width=True)
+    
+    # Métricas e tabela
     if not vendas_df.empty:
         c1, c2 = st.columns(2)
         if "PA" in vendas_df.columns:
@@ -193,20 +201,17 @@ with tab_venda:
         
         motivos = df_filtrado["Motivo da não venda"].value_counts().reset_index()
         if not motivos.empty:
-            fig = px.bar(motivos, x="Motivo da não venda", y="count", text="count",
-                         title="Motivos da não venda")
-            fig.update_traces(textposition="inside")
-            st.plotly_chart(fig, use_container_width=True)
+            fig_mot = px.bar(motivos, x="Motivo da não venda", y="count", text="count",
+                             title="Motivos da não venda")
+            fig_mot.update_traces(textposition="inside")
+            st.plotly_chart(fig_mot, use_container_width=True)
         
         if "Data Emissão Apolice" in vendas_df.columns:
-            vendas_df["Data Emissão Apolice"] = pd.to_datetime(vendas_df["Data Emissão Apolice"])
-            vendas_df["Dias desde emissão"] = (datetime.now() - vendas_df["Data Emissão Apolice"]).dt.days
-            vendas_df = vendas_df.sort_values("Data Emissão Apolice")
-            
+            vendas_df["Dias desde emissão"] = (datetime.now() - vendas_df["Data"]).dt.days
+            vendas_df = vendas_df.sort_values("Data")
             cols = ["Nome do Cliente", "Data Emissão Apolice", "Dias desde emissão",
                     "PA", "PA Mensal", "Renda Liquida", "Recomendante"]
             cols = [c for c in cols if c in vendas_df.columns]
-            
             st.markdown("**Apólices emitidas** (mais antigas primeiro)")
             st.dataframe(vendas_df[cols], use_container_width=True, height=350)
 
@@ -218,20 +223,15 @@ with tab_recom:
             com_apolice.get("Quantas recomendações no PC", 0).fillna(0)
         )
         poucas = com_apolice[com_apolice["Total Recomendações"] < 5].copy()
-        
         if not poucas.empty and "Data Emissão Apolice" in poucas.columns:
             poucas["Data Emissão Apolice"] = pd.to_datetime(poucas["Data Emissão Apolice"])
             poucas["Dias desde emissão"] = (datetime.now() - poucas["Data Emissão Apolice"]).dt.days
             poucas = poucas.sort_values("Data Emissão Apolice")
-            
             cols = ["Nome do Cliente", "Data Emissão Apolice", "Dias desde emissão",
                     "Total Recomendações", "PA", "Renda Liquida", "Recomendante"]
             cols = [c for c in cols if c in poucas.columns]
-            
             st.markdown("**Clientes com apólice e poucas recomendações** (< 5)")
             st.dataframe(poucas[cols], use_container_width=True, height=400)
 
-# Base completa
 with st.expander("Ver base filtrada completa"):
     st.dataframe(df_filtrado, use_container_width=True, height=400)
-    

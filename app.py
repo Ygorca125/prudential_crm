@@ -395,12 +395,11 @@ with tab4:
         df_agend = df_agend.dropna(subset=["Data"])
         df_agend = df_agend[df_agend["Data"] >= hoje]
         
-        # Semana sempre começa na segunda-feira
-        df_agend["Semana_Inicio"] = df_agend["Data"].dt.to_period("W-MON").dt.start_time
+        # Força a semana a sempre começar na segunda-feira
+        df_agend["Semana_Inicio"] = df_agend["Data"] - pd.to_timedelta(df_agend["Data"].dt.dayofweek, unit="D")
         dias_pt = {0: "Segunda", 1: "Terça", 2: "Quarta", 3: "Quinta", 4: "Sexta", 5: "Sábado", 6: "Domingo"}
         df_agend["Dia_Semana"] = df_agend["Data"].dt.dayofweek.map(dias_pt)
         
-        # Garante que o label da semana use sempre a segunda-feira
         semanas_reais = sorted(df_agend["Semana_Inicio"].dropna().unique())
         semanas_labels = [f"Semana {pd.Timestamp(s).strftime('%d/%m/%Y')}" for s in semanas_reais]
         semanas = ["Todas"] + semanas_labels
@@ -447,7 +446,7 @@ with tab4:
         else:
             df_filtrado_agend = df_temp
         
-        # Gráfico por dia da semana
+        # Gráfico por dia da semana (sempre começa na segunda)
         if not df_filtrado_agend.empty:
             if semana_sel != "Todas":
                 inicio = data_semana

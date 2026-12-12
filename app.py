@@ -439,9 +439,47 @@ with tab5:
         cols = [c for c in cols if c in vendas_cs.columns]
         
         st.markdown("**Clientes ordenados por tempo sem contato** (maior tempo primeiro)")
-        st.dataframe(vendas_cs[cols], use_container_width=True, height=500)
+        st.dataframe(vendas_cs[cols], use_container_width=True, height=450)
     else:
         st.info("Nenhuma apólice encontrada.")
+
+    st.divider()
+    st.subheader("Aniversariantes (próximos 30 dias)")
+    
+    if "Aniversário do Cliente" not in df_filtrado.columns:
+        st.warning("Coluna 'Aniversário do Cliente' não encontrada na base.")
+    else:
+        df_aniv = df_filtrado.dropna(subset=["Aniversário do Cliente"]).copy()
+        if df_aniv.empty:
+            st.info("Nenhum aniversário cadastrado.")
+        else:
+            hoje = datetime.now()
+            limite = hoje + timedelta(days=30)
+            
+            def calcular_proximo_aniv(data_nasc_str):
+                try:
+                    data_nasc = pd.to_datetime(data_nasc_str, dayfirst=True, errors="coerce")
+                    if pd.isna(data_nasc):
+                        return None
+                    proximo = data_nasc.replace(year=hoje.year)
+                    if proximo < hoje:
+                        proximo = proximo.replace(year=hoje.year + 1)
+                    return proximo
+                except:
+                    return None
+            
+            df_aniv["Proximo_Aniversario"] = df_aniv["Aniversário do Cliente"].apply(calcular_proximo_aniv)
+            df_aniv = df_aniv.dropna(subset=["Proximo_Aniversario"])
+            df_aniv = df_aniv[(df_aniv["Proximo_Aniversario"] >= hoje) & (df_aniv["Proximo_Aniversario"] <= limite)]
+            
+            if df_aniv.empty:
+                st.info("Nenhum aniversário nos próximos 30 dias.")
+            else:
+                df_aniv = df_aniv.sort_values("Proximo_Aniversario")
+                df_aniv["Data Aniversário"] = df_aniv["Proximo_Aniversario"].dt.strftime("%d/%m/%Y")
+                cols = ["Nome do Cliente", "Telefone", "Data Aniversário", "Profissão", "Recomendante"]
+                cols = [c for c in cols if c in df_aniv.columns]
+                st.dataframe(df_aniv[cols], use_container_width=True, height=400)
 
 with st.expander("Ver base filtrada completa"):
     st.dataframe(df_filtrado, use_container_width=True)

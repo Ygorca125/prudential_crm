@@ -119,7 +119,7 @@ fig.update_layout(height=280, margin=dict(l=20, r=20, t=30, b=20))
 st.plotly_chart(fig, use_container_width=True)
 
 # Abas
-tab1, tab2, tab3, tab4, tab5 = st.tabs(["Delays", "Recomendações", "Vendas", "Agendamentos", "Aniversariantes"])
+tab1, tab2, tab3, tab4, tab5 = st.tabs(["Delays", "Recomendações", "Vendas", "Agendamentos", "CS"])
 
 with tab1:
     tipo = st.radio("Tipo de Delay", ["OI", "PC"], horizontal=True)
@@ -259,16 +259,6 @@ with tab3:
         fig_prof.update_traces(textposition="outside")
         fig_prof.update_layout(height=max(350, len(prof) * 28))
         st.plotly_chart(fig_prof, use_container_width=True)
-    
-    if not vendas_df.empty and "Data" in vendas_df.columns:
-        vendas_df["Dias desde emissão"] = (datetime.now() - vendas_df["Data"]).dt.days
-        vendas_df = vendas_df.sort_values("Data")
-        vendas_df["Data Emissão Apolice"] = vendas_df["Data"].dt.strftime("%d/%m/%Y")
-        cols = ["Nome do Cliente", "Profissão", "Data Emissão Apolice", "Dias desde emissão", 
-                "PA", "PA Mensal", "Renda Liquida", "Recomendante"]
-        cols = [c for c in cols if c in vendas_df.columns]
-        st.markdown("**Apólices emitidas** (mais antigas primeiro)")
-        st.dataframe(vendas_df[cols], use_container_width=True, height=350)
 
 with tab4:
     st.subheader("Agendamentos")
@@ -348,42 +338,60 @@ with tab4:
             
             df_temp = df_agend if semana_sel == "Todas" else df_agend[df_agend["Semana_Label"] == semana_sel]
             
-            # Filtro por Zona
             if "Zona" in df_temp.columns:
                 zonas_disponiveis = sorted(df_temp["Zona"].dropna().unique().tolist())
-                zonas_sel = st.multiselect("Filtrar por Zona", zonas_disponiveis, default=zonas_disponiveis)
+                
+                col_btn1, col_btn2 = st.columns(2)
+                with col_btn1:
+                    if st.button("Selecionar Todas", use_container_width=True):
+                        st.session_state.zonas_selecionadas = zonas_disponiveis
+                with col_btn2:
+                    if st.button("Limpar", use_container_width=True):
+                        st.session_state.zonas_selecionadas = []
+                
+                if "zonas_selecionadas" not in st.session_state:
+                    st.session_state.zonas_selecionadas = zonas_disponiveis
+                
+                zonas_sel = st.multiselect(
+                    "Filtrar por Zona", 
+                    zonas_disponiveis, 
+                    default=st.session_state.zonas_selecionadas,
+                    key="multiselect_zona"
+                )
+                st.session_state.zonas_selecionadas = zonas_sel
+                
                 if zonas_sel:
                     df_filtrado_agend = df_temp[df_temp["Zona"].isin(zonas_sel)]
                 else:
-                    df_filtrado_agend = df_temp
+                    df_filtrado_agend = df_temp.iloc[0:0]
             else:
                 df_filtrado_agend = df_temp
             
-            # Gráfico
-            if tipo_agend == "Todos" and "Tipo" in df_filtrado_agend.columns and not df_filtrado_agend.empty:
-                contagem = df_filtrado_agend.groupby(["Semana_Label", "Semana_Inicio", "Tipo", "Data_Horario"]).size().reset_index(name="Quantidade")
-                contagem = contagem.sort_values("Semana_Inicio")
-                
-                fig = px.bar(contagem, x="Semana_Label", y="Quantidade", color="Tipo",
-                             color_discrete_map={"OI": "#fbbf24", "PC": "#22c55e"},
-                             text="Quantidade", 
-                             hover_data=["Data_Horario"],
-                             title="Agendamentos futuros por semana",
-                             barmode="group")
-                fig.update_traces(textposition="inside")
-                fig.update_layout(xaxis_title="Semana", xaxis_tickangle=-45)
-                st.plotly_chart(fig, use_container_width=True)
-            elif not df_filtrado_agend.empty:
-                contagem = df_filtrado_agend.groupby(["Semana_Label", "Semana_Inicio", "Data_Horario"]).size().reset_index(name="Quantidade")
-                contagem = contagem.sort_values("Semana_Inicio")
-                
-                if not contagem.empty:
-                    fig = px.bar(contagem, x="Semana_Label", y="Quantidade", text="Quantidade",
+            if not df_filtrado_agend.empty:
+                if tipo_agend == "Todos" and "Tipo" in df_filtrado_agend.columns:
+                    contagem = df_filtrado_agend.groupby(["Semana_Label", "Semana_Inicio", "Tipo", "Data_Horario"]).size().reset_index(name="Quantidade")
+                    contagem = contagem.sort_values("Semana_Inicio")
+                    
+                    fig = px.bar(contagem, x="Semana_Label", y="Quantidade", color="Tipo",
+                                 color_discrete_map={"OI": "#fbbf24", "PC": "#22c55e"},
+                                 text="Quantidade", 
                                  hover_data=["Data_Horario"],
-                                 title="Agendamentos futuros por semana")
+                                 title="Agendamentos futuros por semana",
+                                 barmode="group")
                     fig.update_traces(textposition="inside")
                     fig.update_layout(xaxis_title="Semana", xaxis_tickangle=-45)
                     st.plotly_chart(fig, use_container_width=True)
+                else:
+                    contagem = df_filtrado_agend.groupby(["Semana_Label", "Semana_Inicio", "Data_Horario"]).size().reset_index(name="Quantidade")
+                    contagem = contagem.sort_values("Semana_Inicio")
+                    
+                    if not contagem.empty:
+                        fig = px.bar(contagem, x="Semana_Label", y="Quantidade", text="Quantidade",
+                                     hover_data=["Data_Horario"],
+                                     title="Agendamentos futuros por semana")
+                        fig.update_traces(textposition="inside")
+                        fig.update_layout(xaxis_title="Semana", xaxis_tickangle=-45)
+                        st.plotly_chart(fig, use_container_width=True)
             
             if not df_filtrado_agend.empty and "Zona" in df_filtrado_agend.columns:
                 cols_zona = ["Nome do Cliente", "Zona", "Bairro", "Cidade", "Data", "Horario", "Tipo",
@@ -394,44 +402,41 @@ with tab4:
                 st.dataframe(df_zona.sort_values("Zona"), use_container_width=True, height=450)
             elif not df_filtrado_agend.empty:
                 st.dataframe(df_filtrado_agend, use_container_width=True, height=450)
+            else:
+                st.info("Nenhum agendamento para as zonas selecionadas.")
 
 with tab5:
-    st.subheader("Aniversariantes (próximos 30 dias)")
+    st.subheader("CS - Clientes sem contato recente")
     
-    if "Aniversário do Cliente" not in df_filtrado.columns:
-        st.warning("Coluna 'Aniversário do Cliente' não encontrada na base.")
-    else:
-        df_aniv = df_filtrado.dropna(subset=["Aniversário do Cliente"]).copy()
-        if df_aniv.empty:
-            st.info("Nenhum aniversário cadastrado.")
+    if not vendas_df.empty and "Data Emissão Apolice" in vendas_df.columns:
+        vendas_cs = vendas_df.copy()
+        vendas_cs["Data_Emissao"] = pd.to_datetime(vendas_cs["Data Emissão Apolice"], errors="coerce")
+        
+        # Data de referência: Último Contato ou Emissão se vazio
+        if "Data Último Contato Com Cliente da base" in vendas_cs.columns:
+            vendas_cs["Data_Referencia"] = pd.to_datetime(vendas_cs["Data Último Contato Com Cliente da base"], errors="coerce")
+            vendas_cs["Data_Referencia"] = vendas_cs["Data_Referencia"].fillna(vendas_cs["Data_Emissao"])
         else:
-            hoje = datetime.now()
-            limite = hoje + timedelta(days=30)
-            
-            def calcular_proximo_aniv(data_nasc_str):
-                try:
-                    data_nasc = pd.to_datetime(data_nasc_str, dayfirst=True, errors="coerce")
-                    if pd.isna(data_nasc):
-                        return None
-                    proximo = data_nasc.replace(year=hoje.year)
-                    if proximo < hoje:
-                        proximo = proximo.replace(year=hoje.year + 1)
-                    return proximo
-                except:
-                    return None
-            
-            df_aniv["Proximo_Aniversario"] = df_aniv["Aniversário do Cliente"].apply(calcular_proximo_aniv)
-            df_aniv = df_aniv.dropna(subset=["Proximo_Aniversario"])
-            df_aniv = df_aniv[(df_aniv["Proximo_Aniversario"] >= hoje) & (df_aniv["Proximo_Aniversario"] <= limite)]
-            
-            if df_aniv.empty:
-                st.info("Nenhum aniversário nos próximos 30 dias.")
-            else:
-                df_aniv = df_aniv.sort_values("Proximo_Aniversario")
-                df_aniv["Data Aniversário"] = df_aniv["Proximo_Aniversario"].dt.strftime("%d/%m/%Y")
-                cols = ["Nome do Cliente", "Telefone", "Data Aniversário", "Profissão", "Recomendante"]
-                cols = [c for c in cols if c in df_aniv.columns]
-                st.dataframe(df_aniv[cols], use_container_width=True, height=400)
+            vendas_cs["Data_Referencia"] = vendas_cs["Data_Emissao"]
+        
+        vendas_cs = vendas_cs.dropna(subset=["Data_Referencia"])
+        vendas_cs["Dias sem contato"] = (datetime.now() - vendas_cs["Data_Referencia"]).dt.days
+        vendas_cs = vendas_cs.sort_values("Dias sem contato", ascending=False)
+        
+        vendas_cs["Data Emissão Apolice"] = vendas_cs["Data_Emissao"].dt.strftime("%d/%m/%Y")
+        if "Data Último Contato Com Cliente da base" in vendas_cs.columns:
+            vendas_cs["Último Contato"] = vendas_cs["Data Último Contato Com Cliente da base"].apply(
+                lambda x: pd.to_datetime(x, errors="coerce").strftime("%d/%m/%Y") if pd.notna(x) else ""
+            )
+        
+        cols = ["Nome do Cliente", "Profissão", "Data Emissão Apolice", "Último Contato", 
+                "Dias sem contato", "PA", "PA Mensal", "Renda Liquida", "Recomendante", "Telefone"]
+        cols = [c for c in cols if c in vendas_cs.columns]
+        
+        st.markdown("**Clientes ordenados por tempo sem contato** (maior tempo primeiro)")
+        st.dataframe(vendas_cs[cols], use_container_width=True, height=500)
+    else:
+        st.info("Nenhuma apólice encontrada.")
 
 with st.expander("Ver base filtrada completa"):
     st.dataframe(df_filtrado, use_container_width=True)

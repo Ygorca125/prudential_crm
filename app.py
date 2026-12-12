@@ -395,18 +395,16 @@ with tab4:
         df_agend = df_agend.dropna(subset=["Data"])
         df_agend = df_agend[df_agend["Data"] >= hoje]
         
-        # Correção: Semana sempre começa na segunda-feira
         df_agend["Semana_Inicio"] = df_agend["Data"].dt.to_period("W-MON").dt.start_time
         dias_pt = {0: "Segunda", 1: "Terça", 2: "Quarta", 3: "Quinta", 4: "Sexta", 5: "Sábado", 6: "Domingo"}
         df_agend["Dia_Semana"] = df_agend["Data"].dt.dayofweek.map(dias_pt)
         df_agend["Dia_Label"] = df_agend["Dia_Semana"]
         
-        # Gera lista de semanas reais que existem nos dados (a partir de hoje)
+        # Gera lista de semanas reais que existem nos dados
         semanas_reais = sorted(df_agend["Semana_Inicio"].dropna().unique())
         semanas_labels = [f"Semana {pd.Timestamp(s).strftime('%d/%m/%Y')}" for s in semanas_reais]
         semanas = ["Todas"] + semanas_labels
         
-        # Define a próxima semana como padrão (primeira da lista)
         default_index = 1 if len(semanas) > 1 else 0
         semana_sel = st.selectbox("Filtrar por semana", semanas, index=default_index, key="semana_agend")
         
@@ -419,7 +417,6 @@ with tab4:
         if "Zona" in df_temp.columns:
             zonas_disponiveis = sorted(df_temp["Zona"].dropna().unique().tolist())
             
-            # Reset automático ao mudar a semana
             if "ultima_semana_agend" not in st.session_state or st.session_state.ultima_semana_agend != semana_sel:
                 st.session_state.ultima_semana_agend = semana_sel
                 st.session_state["selecionar_todas_zonas"] = True
@@ -430,7 +427,6 @@ with tab4:
             
             selecionar_todas = st.checkbox("Selecionar todas", value=st.session_state.get("selecionar_todas_zonas", True), key="selecionar_todas_zonas")
             
-            # Força todas as caixas quando "Selecionar todas" está marcado
             if selecionar_todas:
                 for zona in zonas_disponiveis:
                     st.session_state[f"zona_{zona}"] = True
@@ -465,8 +461,13 @@ with tab4:
             dias_df["Dia_Label"] = dias_df["Dia_Semana"]
             
             if tipo_agend == "Todos" and "Tipo" in df_filtrado_agend.columns:
-                contagem = df_filtrado_agend[["Dia_Label", "Tipo", "Nome do Cliente", "Bairro", "Zona"]].copy()
+                # Ordena por horário (mais cedo embaixo)
+                contagem = df_filtrado_agend[["Dia_Label", "Tipo", "Nome do Cliente", "Bairro", "Zona", "Horario"]].copy()
+                contagem["Horario"] = contagem["Horario"].fillna("")
                 contagem["Quantidade"] = 1
+                
+                # Ordena para que horários mais cedo fiquem embaixo
+                contagem = contagem.sort_values(["Dia_Label", "Horario"], ascending=[True, False])
                 
                 contagem = contagem.merge(dias_df[["Dia_Label"]].drop_duplicates(), on="Dia_Label", how="right")
                 contagem["Quantidade"] = contagem["Quantidade"].fillna(0)
@@ -474,6 +475,7 @@ with tab4:
                 contagem["Nome do Cliente"] = contagem["Nome do Cliente"].fillna("")
                 contagem["Bairro"] = contagem["Bairro"].fillna("")
                 contagem["Zona"] = contagem["Zona"].fillna("")
+                contagem["Horario"] = contagem["Horario"].fillna("")
                 
                 totais = contagem.groupby("Dia_Label")["Quantidade"].sum().reset_index(name="Total")
                 
@@ -486,14 +488,14 @@ with tab4:
                     text="Nome do Cliente",
                     title="Agendamentos por dia",
                     barmode="stack",
-                    custom_data=["Bairro", "Zona"]
+                    custom_data=["Bairro", "Zona", "Horario"]
                 )
                 
                 fig.update_traces(
                     textposition="inside",
                     textfont=dict(size=11, color="white"),
                     marker_line=dict(width=3, color="white"),
-                    hovertemplate="<b>%{x}</b><br>Tipo: %{fullData.name}<br>Nome: %{text}<br>Bairro: %{customdata[0]}<br>Zona: %{customdata[1]}<extra></extra>"
+                    hovertemplate="<b>%{x}</b><br>Tipo: %{fullData.name}<br>Nome: %{text}<br>Horário: %{customdata[2]}<br>Bairro: %{customdata[0]}<br>Zona: %{customdata[1]}<extra></extra>"
                 )
                 
                 for _, row in totais.iterrows():

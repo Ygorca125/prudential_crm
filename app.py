@@ -372,9 +372,8 @@ with tab4:
             else:
                 df_filtrado_agend = df_temp
             
-            # Gráfico por dia da semana
+            # Gráfico por dia da semana (corrigido)
             if not df_filtrado_agend.empty:
-                # Cria range completo de dias
                 if semana_sel != "Todas":
                     inicio = data_semana
                     dias_range = pd.date_range(inicio, periods=7, freq="D")
@@ -388,26 +387,37 @@ with tab4:
                 
                 if tipo_agend == "Todos" and "Tipo" in df_filtrado_agend.columns:
                     contagem = df_filtrado_agend.groupby(["Dia_Label", "Data", "Tipo"]).size().reset_index(name="Quantidade")
-                    contagem = contagem.merge(dias_df, on="Data", how="right").fillna({"Quantidade": 0, "Tipo": "Sem agendamento"})
+                    contagem = contagem.merge(dias_df[["Data", "Dia_Label"]], on="Data", how="right", suffixes=("", "_dia"))
+                    contagem["Quantidade"] = contagem["Quantidade"].fillna(0)
+                    contagem["Tipo"] = contagem["Tipo"].fillna("Sem agendamento")
                     contagem = contagem.sort_values("Data")
                     
-                    fig = px.bar(contagem, x="Dia_Label", y="Quantidade", color="Tipo",
-                                 color_discrete_map={"OI": "#fbbf24", "PC": "#22c55e", "Sem agendamento": "#e5e7eb"},
-                                 text="Quantidade",
-                                 title="Agendamentos por dia",
-                                 barmode="stack",
-                                 custom_data=["Nome do Cliente", "Zona", "Bairro", "Horario", "Tipo"] if "Nome do Cliente" in contagem.columns else None)
-                    
+                    fig = px.bar(
+                        contagem, 
+                        x="Dia_Label", 
+                        y="Quantidade", 
+                        color="Tipo",
+                        color_discrete_map={"OI": "#fbbf24", "PC": "#22c55e", "Sem agendamento": "#e5e7eb"},
+                        text="Quantidade",
+                        title="Agendamentos por dia",
+                        barmode="stack"
+                    )
                     fig.update_traces(textposition="outside")
                     fig.update_layout(xaxis_title="Dia", xaxis_tickangle=-45, bargap=0.15)
                     st.plotly_chart(fig, use_container_width=True)
                 else:
                     contagem = df_filtrado_agend.groupby(["Dia_Label", "Data"]).size().reset_index(name="Quantidade")
-                    contagem = contagem.merge(dias_df, on="Data", how="right").fillna(0)
+                    contagem = contagem.merge(dias_df, on="Data", how="right")
+                    contagem["Quantidade"] = contagem["Quantidade"].fillna(0)
                     contagem = contagem.sort_values("Data")
                     
-                    fig = px.bar(contagem, x="Dia_Label", y="Quantidade", text="Quantidade",
-                                 title="Agendamentos por dia")
+                    fig = px.bar(
+                        contagem, 
+                        x="Dia_Label", 
+                        y="Quantidade", 
+                        text="Quantidade",
+                        title="Agendamentos por dia"
+                    )
                     fig.update_traces(textposition="outside")
                     fig.update_layout(xaxis_title="Dia", xaxis_tickangle=-45)
                     st.plotly_chart(fig, use_container_width=True)

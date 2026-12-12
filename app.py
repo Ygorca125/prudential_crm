@@ -417,22 +417,32 @@ with tab4:
         if "Zona" in df_temp.columns:
             zonas_disponiveis = sorted(df_temp["Zona"].dropna().unique().tolist())
             
-            # Sempre inicia com todas as zonas selecionadas
-            # Ao mudar a semana, re-seleciona todas automaticamente
-            if "zonas_selecionadas" not in st.session_state or st.session_state.get("ultima_semana") != semana_sel:
-                st.session_state.zonas_selecionadas = zonas_disponiveis
-                st.session_state.ultima_semana = semana_sel
+            # Reset automático ao mudar a semana
+            if "ultima_semana_agend" not in st.session_state or st.session_state.ultima_semana_agend != semana_sel:
+                st.session_state.ultima_semana_agend = semana_sel
+                for zona in zonas_disponiveis:
+                    st.session_state[f"zona_{zona}"] = True
+                st.session_state["selecionar_todas_zonas"] = True
             
-            zonas_sel = st.multiselect(
-                "Filtrar por Zona", 
-                zonas_disponiveis, 
-                default=st.session_state.zonas_selecionadas,
-                key="multiselect_zona"
-            )
-            st.session_state.zonas_selecionadas = zonas_sel
+            st.markdown("**Filtrar por Zona**")
             
-            if zonas_sel:
-                df_filtrado_agend = df_temp[df_temp["Zona"].isin(zonas_sel)]
+            # Checkbox "Selecionar todas"
+            selecionar_todas = st.checkbox("Selecionar todas", value=True, key="selecionar_todas_zonas")
+            
+            zonas_selecionadas = []
+            cols_zonas = st.columns(len(zonas_disponiveis) if zonas_disponiveis else 1)
+            
+            for i, zona in enumerate(zonas_disponiveis):
+                with cols_zonas[i]:
+                    if selecionar_todas:
+                        checked = st.checkbox(zona, value=True, key=f"zona_{zona}", disabled=False)
+                    else:
+                        checked = st.checkbox(zona, key=f"zona_{zona}")
+                    if checked:
+                        zonas_selecionadas.append(zona)
+            
+            if zonas_selecionadas:
+                df_filtrado_agend = df_temp[df_temp["Zona"].isin(zonas_selecionadas)]
             else:
                 df_filtrado_agend = df_temp.iloc[0:0]
         else:

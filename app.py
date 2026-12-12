@@ -400,7 +400,6 @@ with tab4:
         df_agend["Dia_Semana"] = df_agend["Data"].dt.dayofweek.map(dias_pt)
         df_agend["Dia_Label"] = df_agend["Dia_Semana"]
         
-        # Gera lista de semanas reais que existem nos dados
         semanas_reais = sorted(df_agend["Semana_Inicio"].dropna().unique())
         semanas_labels = [f"Semana {pd.Timestamp(s).strftime('%d/%m/%Y')}" for s in semanas_reais]
         semanas = ["Todas"] + semanas_labels
@@ -427,16 +426,20 @@ with tab4:
             
             selecionar_todas = st.checkbox("Selecionar todas", value=st.session_state.get("selecionar_todas_zonas", True), key="selecionar_todas_zonas")
             
+            # Ajuste: força marcar ou desmarcar todas conforme o checkbox principal
             if selecionar_todas:
                 for zona in zonas_disponiveis:
                     st.session_state[f"zona_{zona}"] = True
+            else:
+                for zona in zonas_disponiveis:
+                    st.session_state[f"zona_{zona}"] = False
             
             zonas_selecionadas = []
             cols_zonas = st.columns(max(len(zonas_disponiveis), 1))
             
             for i, zona in enumerate(zonas_disponiveis):
                 with cols_zonas[i]:
-                    checked = st.checkbox(zona, value=st.session_state.get(f"zona_{zona}", True), key=f"zona_{zona}")
+                    checked = st.checkbox(zona, value=st.session_state.get(f"zona_{zona}", False), key=f"zona_{zona}")
                     if checked:
                         zonas_selecionadas.append(zona)
             
@@ -461,12 +464,10 @@ with tab4:
             dias_df["Dia_Label"] = dias_df["Dia_Semana"]
             
             if tipo_agend == "Todos" and "Tipo" in df_filtrado_agend.columns:
-                # Ordena por horário (mais cedo embaixo)
                 contagem = df_filtrado_agend[["Dia_Label", "Tipo", "Nome do Cliente", "Bairro", "Zona", "Horario"]].copy()
                 contagem["Horario"] = contagem["Horario"].fillna("")
                 contagem["Quantidade"] = 1
                 
-                # Ordena para que horários mais cedo fiquem embaixo
                 contagem = contagem.sort_values(["Dia_Label", "Horario"], ascending=[True, False])
                 
                 contagem = contagem.merge(dias_df[["Dia_Label"]].drop_duplicates(), on="Dia_Label", how="right")
@@ -538,7 +539,6 @@ with tab4:
                 )
                 st.plotly_chart(fig, use_container_width=True)
         
-        # Tabela
         if not df_filtrado_agend.empty:
             cols_agend = ["Data", "Tipo", "Nome do Cliente", "Telefone", "Zona", "Bairro", "Cidade", "Horario",
                           "Status PC", "Recomendante", "Profissão"]

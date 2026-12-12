@@ -173,7 +173,6 @@ with tab1:
         temp["Mes"] = temp["Data"].dt.to_period("M").astype(str)
         temp["Tem Delay"] = temp[col_delay] > 0
         
-        # Filtros de mês e semana
         col_f1, col_f2 = st.columns(2)
         with col_f1:
             meses = ["Todos"] + sorted(temp["Mes"].dropna().unique().tolist())
@@ -401,14 +400,11 @@ with tab4:
         df_agend["Dia_Semana"] = df_agend["Data"].dt.dayofweek.map(dias_pt)
         df_agend["Dia_Label"] = df_agend["Dia_Semana"]
         
-        # Apenas 4 opções de semana
+        # Semanas futuras disponíveis
         hoje_semana = hoje - pd.Timedelta(days=hoje.dayofweek)
-        semanas_futuras = [
-            hoje_semana + pd.Timedelta(weeks=1),
-            hoje_semana + pd.Timedelta(weeks=2),
-            hoje_semana + pd.Timedelta(weeks=3)
-        ]
-        semanas = ["Todas"] + [f"Semana {s.strftime('%d/%m/%Y')}" for s in semanas_futuras]
+        semanas_futuras = sorted(df_agend["Semana_Inicio"].dropna().unique())
+        semanas_futuras = [s for s in semanas_futuras if s >= hoje_semana]
+        semanas = ["Todas"] + [f"Semana {pd.Timestamp(s).strftime('%d/%m/%Y')}" for s in semanas_futuras]
         
         semana_sel = st.selectbox("Filtrar por semana", semanas, key="semana_agend")
         
@@ -421,30 +417,12 @@ with tab4:
         if "Zona" in df_temp.columns:
             zonas_disponiveis = sorted(df_temp["Zona"].dropna().unique().tolist())
             
-            if "zonas_selecionadas" not in st.session_state:
-                st.session_state.zonas_selecionadas = zonas_disponiveis
-            
-            default_zonas = [z for z in st.session_state.zonas_selecionadas if z in zonas_disponiveis]
-            if not default_zonas:
-                default_zonas = zonas_disponiveis
-            
-            col_btn1, col_btn2 = st.columns(2)
-            with col_btn1:
-                if st.button("Selecionar Todas", use_container_width=True):
-                    st.session_state.zonas_selecionadas = zonas_disponiveis
-                    st.rerun()
-            with col_btn2:
-                if st.button("Limpar", use_container_width=True):
-                    st.session_state.zonas_selecionadas = []
-                    st.rerun()
-            
             zonas_sel = st.multiselect(
                 "Filtrar por Zona", 
                 zonas_disponiveis, 
-                default=default_zonas,
+                default=zonas_disponiveis,
                 key="multiselect_zona"
             )
-            st.session_state.zonas_selecionadas = zonas_sel
             
             if zonas_sel:
                 df_filtrado_agend = df_temp[df_temp["Zona"].isin(zonas_sel)]

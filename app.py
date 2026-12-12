@@ -5,7 +5,38 @@ import plotly.graph_objects as go
 import numpy as np
 from datetime import datetime, timedelta
 
-st.set_page_config(page_title="Funil Prudential", layout="wide", page_icon="📊")
+# ====================== CONFIGURAÇÃO DA PÁGINA ======================
+st.set_page_config(
+    page_title="Funil Prudential",
+    layout="wide",
+    page_icon="📊",
+    initial_sidebar_state="expanded"
+)
+
+# CSS para fundo claro e visual mais profissional
+st.markdown("""
+<style>
+    .stApp {
+        background-color: #f8fafc;
+    }
+    .block-container {
+        padding-top: 2rem;
+        padding-bottom: 2rem;
+    }
+    h1, h2, h3 {
+        color: #1e293b;
+    }
+    .stMetric {
+        background-color: white;
+        padding: 1rem;
+        border-radius: 10px;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    div[data-testid="stHorizontalBlock"] {
+        gap: 1rem;
+    }
+</style>
+""", unsafe_allow_html=True)
 
 st.title("📊 Funil de Vendas")
 st.caption("Prudential Life Planner • Análise operacional")
@@ -54,9 +85,6 @@ if "Cidade" in df.columns and "Bairro" in df.columns:
 with st.sidebar:
     st.header("Filtros")
     
-    status_ta_opts = ["Todos"] + sorted(df["Status TA"].dropna().unique().tolist())
-    status_ta_sel = st.selectbox("Status TA", status_ta_opts)
-    
     if "Profissão" in df.columns:
         profissoes = ["Todos"] + sorted(df["Profissão"].dropna().unique().tolist())
         profissao_sel = st.selectbox("Profissão", profissoes)
@@ -70,8 +98,6 @@ with st.sidebar:
         mercado_sel = "Todos"
 
 df_filtrado = df.copy()
-if status_ta_sel != "Todos":
-    df_filtrado = df_filtrado[df_filtrado["Status TA"] == status_ta_sel]
 if profissao_sel != "Todos" and "Profissão" in df_filtrado.columns:
     df_filtrado = df_filtrado[df_filtrado["Profissão"] == profissao_sel]
 if mercado_sel != "Todos" and "Tipo de Mercado" in df_filtrado.columns:
@@ -119,7 +145,12 @@ fig = go.Figure(go.Funnel(
     marker=dict(color=cores),
     orientation="h"
 ))
-fig.update_layout(height=280, margin=dict(l=20, r=20, t=30, b=20))
+fig.update_layout(
+    height=280, 
+    margin=dict(l=20, r=20, t=30, b=20),
+    paper_bgcolor="rgba(0,0,0,0)",
+    plot_bgcolor="rgba(0,0,0,0)"
+)
 st.plotly_chart(fig, use_container_width=True)
 
 # Abas
@@ -139,14 +170,35 @@ with tab1:
         temp = temp.dropna(subset=["Data"])
         temp["Semana_Inicio"] = temp["Data"].dt.to_period("W-MON").dt.start_time
         temp["Semana"] = temp["Semana_Inicio"].dt.strftime("%d/%m/%Y")
+        temp["Mes"] = temp["Data"].dt.to_period("M").astype(str)
         temp["Tem Delay"] = temp[col_delay] > 0
         
-        resumo = temp.groupby(["Semana", "Semana_Inicio"])["Tem Delay"].sum().reset_index()
+        # Filtros de mês e semana
+        col_f1, col_f2 = st.columns(2)
+        with col_f1:
+            meses = ["Todos"] + sorted(temp["Mes"].dropna().unique().tolist())
+            mes_sel = st.selectbox("Filtrar por mês", meses, key="mes_delay")
+        with col_f2:
+            semanas = ["Todas"] + sorted(temp["Semana"].dropna().unique().tolist(), reverse=True)
+            semana_sel = st.selectbox("Filtrar por semana", semanas, key="semana_delay")
+        
+        temp_filtrado = temp.copy()
+        if mes_sel != "Todos":
+            temp_filtrado = temp_filtrado[temp_filtrado["Mes"] == mes_sel]
+        if semana_sel != "Todas":
+            temp_filtrado = temp_filtrado[temp_filtrado["Semana"] == semana_sel]
+        
+        resumo = temp_filtrado.groupby(["Semana", "Semana_Inicio"])["Tem Delay"].sum().reset_index()
         resumo = resumo.sort_values("Semana_Inicio").tail(12)
         
         fig = px.bar(resumo, x="Semana", y="Tem Delay", text="Tem Delay", title=f"Delays {tipo} por semana")
         fig.update_traces(textposition="inside")
-        fig.update_layout(xaxis_title="Semana (início na segunda)")
+        fig.update_layout(
+            xaxis_title="Semana (início na segunda)",
+            height=420,
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)"
+        )
         st.plotly_chart(fig, use_container_width=True)
 
 with tab2:
@@ -197,14 +249,16 @@ with tab2:
                 showlegend=False, 
                 xaxis_tickangle=-45,
                 height=500,
-                yaxis_range=[0, max(semanal["Qtd"].max() * 1.3, 10)]
+                yaxis_range=[0, max(semanal["Qtd"].max() * 1.3, 10)],
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(0,0,0,0)"
             )
             st.plotly_chart(fig, use_container_width=True)
         
         st.subheader("Clientes por Zona (organização logística)")
         if "Zona" in df_rec.columns:
-            cols_zona = ["Nome do Cliente", "Zona", "Bairro", "Cidade", "Data Coleta Recomendação", 
-                         "Telefone", "Recomendante", "Profissão", "Status TA"]
+            cols_zona = ["Nome do Cliente", "Telefone", "Zona", "Bairro", "Cidade", "Data Coleta Recomendação", 
+                         "Recomendante", "Profissão", "Status TA"]
             cols_zona = [c for c in cols_zona if c in df_rec.columns]
             df_zona = df_rec[cols_zona].copy()
             if "Data Coleta Recomendação" in df_zona.columns:
@@ -239,7 +293,13 @@ with tab3:
                 text=f"<b>{int(ultimo['Acumulado'])}</b>",
                 showarrow=True, arrowhead=2, ax=40, ay=-30
             )
-        fig_acum.update_layout(title="Vendas acumuladas", height=380, xaxis_title="Semana (início na segunda)")
+        fig_acum.update_layout(
+            title="Vendas acumuladas", 
+            height=380, 
+            xaxis_title="Semana (início na segunda)",
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)"
+        )
         st.plotly_chart(fig_acum, use_container_width=True)
         
         meses_venda = ["Todos"] + sorted(vendas_df["Mes"].dropna().unique().tolist())
@@ -255,7 +315,14 @@ with tab3:
                              color="Cor", color_discrete_map="identity")
             fig_bar.update_traces(textposition="inside")
             fig_bar.add_hline(y=5, line_dash="dash", line_color="red", annotation_text="Meta 5")
-            fig_bar.update_layout(xaxis_title="Semana (início na segunda)", showlegend=False)
+            fig_bar.update_layout(
+                xaxis_title="Semana (início na segunda)", 
+                showlegend=False,
+                yaxis_range=[0, 15],
+                height=450,
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(0,0,0,0)"
+            )
             st.plotly_chart(fig_bar, use_container_width=True)
     
     if "Profissão" in df_filtrado.columns:
@@ -267,7 +334,11 @@ with tab3:
         fig_prof = px.bar(prof, x="Quantidade", y="Profissão", orientation="h",
                           text="Quantidade", title="Distribuição por Profissão")
         fig_prof.update_traces(textposition="outside")
-        fig_prof.update_layout(height=max(350, len(prof) * 28))
+        fig_prof.update_layout(
+            height=max(350, len(prof) * 28),
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)"
+        )
         st.plotly_chart(fig_prof, use_container_width=True)
 
 with tab4:
@@ -330,7 +401,7 @@ with tab4:
         df_agend["Dia_Semana"] = df_agend["Data"].dt.dayofweek.map(dias_pt)
         df_agend["Dia_Label"] = df_agend["Dia_Semana"]
         
-        # Apenas 4 opções: Semana Seguinte + próximas 2 semanas
+        # Apenas 4 opções de semana
         hoje_semana = hoje - pd.Timedelta(days=hoje.dayofweek)
         semanas_futuras = [
             hoje_semana + pd.Timedelta(weeks=1),
@@ -429,7 +500,9 @@ with tab4:
                     xaxis_title="Dia da Semana",
                     xaxis={'categoryorder': 'array', 'categoryarray': ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]},
                     bargap=0.2,
-                    height=450
+                    height=450,
+                    paper_bgcolor="rgba(0,0,0,0)",
+                    plot_bgcolor="rgba(0,0,0,0)"
                 )
                 st.plotly_chart(fig, use_container_width=True)
             else:
@@ -449,19 +522,21 @@ with tab4:
                 fig.update_layout(
                     xaxis_title="Dia da Semana",
                     xaxis={'categoryorder': 'array', 'categoryarray': ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]},
-                    height=450
+                    height=450,
+                    paper_bgcolor="rgba(0,0,0,0)",
+                    plot_bgcolor="rgba(0,0,0,0)"
                 )
                 st.plotly_chart(fig, use_container_width=True)
         
-        if not df_filtrado_agend.empty and "Zona" in df_filtrado_agend.columns:
-            cols_zona = ["Nome do Cliente", "Zona", "Bairro", "Cidade", "Data", "Horario", "Tipo",
-                         "Recomendante", "Profissão", "Status TA"]
-            cols_zona = [c for c in cols_zona if c in df_filtrado_agend.columns]
-            df_zona = df_filtrado_agend[cols_zona].copy()
-            df_zona["Data"] = df_zona["Data"].dt.strftime("%d/%m/%Y")
-            st.dataframe(df_zona.sort_values(["Zona", "Data"]), use_container_width=True, height=450)
-        elif not df_filtrado_agend.empty:
-            st.dataframe(df_filtrado_agend, use_container_width=True, height=450)
+        # Tabela com Tipo como primeira coluna + Status PC
+        if not df_filtrado_agend.empty:
+            cols_agend = ["Tipo", "Nome do Cliente", "Telefone", "Zona", "Bairro", "Cidade", "Data", "Horario",
+                          "Status PC", "Recomendante", "Profissão"]
+            cols_agend = [c for c in cols_agend if c in df_filtrado_agend.columns]
+            df_zona = df_filtrado_agend[cols_agend].copy()
+            if "Data" in df_zona.columns:
+                df_zona["Data"] = df_zona["Data"].dt.strftime("%d/%m/%Y")
+            st.dataframe(df_zona.sort_values(["Tipo", "Data"]), use_container_width=True, height=450)
         else:
             st.info("Nenhum agendamento para as zonas selecionadas.")
 
@@ -488,8 +563,8 @@ with tab5:
                 lambda x: pd.to_datetime(x, errors="coerce").strftime("%d/%m/%Y") if pd.notna(x) else ""
             )
         
-        cols = ["Nome do Cliente", "Profissão", "Data Emissão Apolice", "Último Contato", 
-                "Dias sem contato", "PA", "PA Mensal", "Renda Liquida", "Recomendante", "Telefone"]
+        cols = ["Nome do Cliente", "Telefone", "Profissão", "Data Emissão Apolice", "Último Contato", 
+                "Dias sem contato", "PA", "PA Mensal", "Renda Liquida", "Recomendante"]
         cols = [c for c in cols if c in vendas_cs.columns]
         
         st.markdown("**Clientes ordenados por tempo sem contato** (maior tempo primeiro)")

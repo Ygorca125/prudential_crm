@@ -374,10 +374,10 @@ with tab4:
 with tab5:
     st.subheader("Aniversariantes (próximos 30 dias)")
     
-    if "Aniversário do Cliente" not in df_filtrado.columns:
-        st.warning("Coluna 'Aniversário do Cliente' não encontrada na base.")
+    if "Data Nascimento" not in df_filtrado.columns:
+        st.warning("Coluna 'Data Nascimento' não encontrada na base.")
     else:
-        df_aniv = df_filtrado.dropna(subset=["Aniversário do Cliente"]).copy()
+        df_aniv = df_filtrado.dropna(subset=["Data Nascimento"]).copy()
         if df_aniv.empty:
             st.info("Nenhum aniversário cadastrado.")
         else:
@@ -396,7 +396,7 @@ with tab5:
                 except:
                     return None
             
-            df_aniv["Proximo_Aniversario"] = df_aniv["Aniversário do Cliente"].apply(calcular_proximo_aniv)
+            df_aniv["Proximo_Aniversario"] = df_aniv["Data Nascimento"].apply(calcular_proximo_aniv)
             df_aniv = df_aniv.dropna(subset=["Proximo_Aniversario"])
             df_aniv = df_aniv[(df_aniv["Proximo_Aniversario"] >= hoje) & (df_aniv["Proximo_Aniversario"] <= limite)]
             

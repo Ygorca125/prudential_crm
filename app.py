@@ -317,141 +317,150 @@ with tab4:
     
     if not df_agend.empty:
         df_agend = df_agend.dropna(subset=["Data"])
-        df_agend = df_agend[df_agend["Data"] >= hoje]
         
-        if df_agend.empty:
-            st.info("Nenhum agendamento futuro encontrado.")
+        # Marca agendamentos no passado
+        df_agend["Erro_Data"] = df_agend["Data"] < hoje
+        
+        df_agend["Semana_Inicio"] = df_agend["Data"].dt.to_period("W-MON").dt.start_time
+        dias_pt = {0: "Segunda", 1: "Terça", 2: "Quarta", 3: "Quinta", 4: "Sexta", 5: "Sábado", 6: "Domingo"}
+        df_agend["Dia_Semana"] = df_agend["Data"].dt.dayofweek.map(dias_pt)
+        df_agend["Dia_Label"] = df_agend["Dia_Semana"]
+        
+        # Ordena semanas da mais recente para a mais antiga
+        semanas_df = df_agend[["Semana_Inicio"]].drop_duplicates().sort_values("Semana_Inicio", ascending=False)
+        semanas = ["Todas"] + [f"Semana {s.strftime('%d/%m/%Y')}" for s in semanas_df["Semana_Inicio"]]
+        
+        semana_sel = st.selectbox("Filtrar por semana", semanas, key="semana_agend")
+        
+        if semana_sel != "Todas":
+            data_semana = pd.to_datetime(semana_sel.replace("Semana ", ""), dayfirst=True)
+            df_temp = df_agend[df_agend["Semana_Inicio"] == data_semana]
         else:
-            df_agend["Semana_Inicio"] = df_agend["Data"].dt.to_period("W-MON").dt.start_time
-            dias_pt = {0: "Segunda", 1: "Terça", 2: "Quarta", 3: "Quinta", 4: "Sexta", 5: "Sábado", 6: "Domingo"}
-            df_agend["Dia_Semana"] = df_agend["Data"].dt.dayofweek.map(dias_pt)
-            df_agend["Dia_Label"] = df_agend["Dia_Semana"]
+            df_temp = df_agend.copy()
+        
+        if "Zona" in df_temp.columns:
+            zonas_disponiveis = sorted(df_temp["Zona"].dropna().unique().tolist())
             
-            semanas_df = df_agend[["Semana_Inicio"]].drop_duplicates().sort_values("Semana_Inicio", ascending=False)
-            semanas = ["Todas"] + [f"Semana {s.strftime('%d/%m/%Y')}" for s in semanas_df["Semana_Inicio"]]
+            if "zonas_selecionadas" not in st.session_state:
+                st.session_state.zonas_selecionadas = zonas_disponiveis
             
-            semana_sel = st.selectbox("Filtrar por semana", semanas, key="semana_agend")
+            default_zonas = [z for z in st.session_state.zonas_selecionadas if z in zonas_disponiveis]
+            if not default_zonas:
+                default_zonas = zonas_disponiveis
             
-            if semana_sel != "Todas":
-                data_semana = pd.to_datetime(semana_sel.replace("Semana ", ""), dayfirst=True)
-                df_temp = df_agend[df_agend["Semana_Inicio"] == data_semana]
-            else:
-                df_temp = df_agend.copy()
-            
-            if "Zona" in df_temp.columns:
-                zonas_disponiveis = sorted(df_temp["Zona"].dropna().unique().tolist())
-                
-                if "zonas_selecionadas" not in st.session_state:
+            col_btn1, col_btn2 = st.columns(2)
+            with col_btn1:
+                if st.button("Selecionar Todas", use_container_width=True):
                     st.session_state.zonas_selecionadas = zonas_disponiveis
+                    st.rerun()
+            with col_btn2:
+                if st.button("Limpar", use_container_width=True):
+                    st.session_state.zonas_selecionadas = []
+                    st.rerun()
+            
+            zonas_sel = st.multiselect(
+                "Filtrar por Zona", 
+                zonas_disponiveis, 
+                default=default_zonas,
+                key="multiselect_zona"
+            )
+            st.session_state.zonas_selecionadas = zonas_sel
+            
+            if zonas_sel:
+                df_filtrado_agend = df_temp[df_temp["Zona"].isin(zonas_sel)]
+            else:
+                df_filtrado_agend = df_temp.iloc[0:0]
+        else:
+            df_filtrado_agend = df_temp
+        
+        # Gráfico por dia da semana
+        if not df_filtrado_agend.empty:
+            if semana_sel != "Todas":
+                inicio = data_semana
+                dias_range = pd.date_range(inicio, periods=7, freq="D")
+            else:
+                inicio = pd.Timestamp.now().normalize() - pd.Timedelta(days=pd.Timestamp.now().dayofweek)
+                dias_range = pd.date_range(inicio, periods=7, freq="D")
+            
+            dias_df = pd.DataFrame({"Data": dias_range})
+            dias_df["Dia_Semana"] = dias_df["Data"].dt.dayofweek.map(dias_pt)
+            dias_df["Dia_Label"] = dias_df["Dia_Semana"]
+            
+            if tipo_agend == "Todos" and "Tipo" in df_filtrado_agend.columns:
+                contagem = df_filtrado_agend.groupby(["Dia_Label", "Tipo", "Nome do Cliente", "Zona"]).size().reset_index(name="Quantidade")
+                contagem = contagem.merge(dias_df[["Dia_Label"]].drop_duplicates(), on="Dia_Label", how="right")
+                contagem["Quantidade"] = contagem["Quantidade"].fillna(0)
+                contagem["Tipo"] = contagem["Tipo"].fillna("Sem")
+                contagem = contagem.sort_values("Dia_Label")
                 
-                default_zonas = [z for z in st.session_state.zonas_selecionadas if z in zonas_disponiveis]
-                if not default_zonas:
-                    default_zonas = zonas_disponiveis
+                totais = contagem.groupby("Dia_Label")["Quantidade"].sum().reset_index(name="Total")
                 
-                col_btn1, col_btn2 = st.columns(2)
-                with col_btn1:
-                    if st.button("Selecionar Todas", use_container_width=True):
-                        st.session_state.zonas_selecionadas = zonas_disponiveis
-                        st.rerun()
-                with col_btn2:
-                    if st.button("Limpar", use_container_width=True):
-                        st.session_state.zonas_selecionadas = []
-                        st.rerun()
-                
-                zonas_sel = st.multiselect(
-                    "Filtrar por Zona", 
-                    zonas_disponiveis, 
-                    default=default_zonas,
-                    key="multiselect_zona"
+                fig = px.bar(
+                    contagem, 
+                    x="Dia_Label", 
+                    y="Quantidade", 
+                    color="Tipo",
+                    color_discrete_map={"OI": "#fbbf24", "PC": "#22c55e", "Sem": "#e5e7eb"},
+                    text="Quantidade",
+                    title="Agendamentos por dia",
+                    barmode="stack",
+                    hover_data=["Nome do Cliente", "Zona"]
                 )
-                st.session_state.zonas_selecionadas = zonas_sel
+                fig.update_traces(textposition="inside")
                 
-                if zonas_sel:
-                    df_filtrado_agend = df_temp[df_temp["Zona"].isin(zonas_sel)]
-                else:
-                    df_filtrado_agend = df_temp.iloc[0:0]
+                for _, row in totais.iterrows():
+                    if row["Total"] > 1:
+                        fig.add_annotation(
+                            x=row["Dia_Label"], y=row["Total"],
+                            text=f"<b>{int(row['Total'])}</b>",
+                            showarrow=False, yshift=12, font=dict(size=13)
+                        )
+                
+                fig.update_layout(
+                    xaxis_title="Dia da Semana",
+                    xaxis={'categoryorder': 'array', 'categoryarray': ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]},
+                    bargap=0.2
+                )
+                st.plotly_chart(fig, use_container_width=True)
             else:
-                df_filtrado_agend = df_temp
-            
-            # Gráfico por dia da semana (corrigido)
-            if not df_filtrado_agend.empty:
-                if semana_sel != "Todas":
-                    inicio = data_semana
-                    dias_range = pd.date_range(inicio, periods=7, freq="D")
-                else:
-                    inicio = pd.Timestamp.now().normalize() - pd.Timedelta(days=pd.Timestamp.now().dayofweek)
-                    dias_range = pd.date_range(inicio, periods=7, freq="D")
+                contagem = df_filtrado_agend.groupby("Dia_Label").size().reset_index(name="Quantidade")
+                contagem = contagem.merge(dias_df[["Dia_Label"]].drop_duplicates(), on="Dia_Label", how="right")
+                contagem["Quantidade"] = contagem["Quantidade"].fillna(0)
+                contagem = contagem.sort_values("Dia_Label")
                 
-                dias_df = pd.DataFrame({"Data": dias_range})
-                dias_df["Dia_Semana"] = dias_df["Data"].dt.dayofweek.map(dias_pt)
-                dias_df["Dia_Label"] = dias_df["Dia_Semana"]
-                
-                if tipo_agend == "Todos" and "Tipo" in df_filtrado_agend.columns:
-                    contagem = df_filtrado_agend.groupby(["Dia_Label", "Tipo"]).size().reset_index(name="Quantidade")
-                    contagem = contagem.merge(dias_df[["Dia_Label"]].drop_duplicates(), on="Dia_Label", how="right")
-                    contagem["Quantidade"] = contagem["Quantidade"].fillna(0)
-                    contagem["Tipo"] = contagem["Tipo"].fillna("Sem")
-                    contagem = contagem.sort_values("Dia_Label")
-                    
-                    totais = contagem.groupby("Dia_Label")["Quantidade"].sum().reset_index(name="Total")
-                    
-                    fig = px.bar(
-                        contagem, 
-                        x="Dia_Label", 
-                        y="Quantidade", 
-                        color="Tipo",
-                        color_discrete_map={"OI": "#fbbf24", "PC": "#22c55e", "Sem": "#e5e7eb"},
-                        text="Quantidade",
-                        title="Agendamentos por dia",
-                        barmode="stack"
-                    )
-                    fig.update_traces(textposition="inside")
-                    
-                    for _, row in totais.iterrows():
-                        if row["Total"] > 1:
-                            fig.add_annotation(
-                                x=row["Dia_Label"], y=row["Total"],
-                                text=f"<b>{int(row['Total'])}</b>",
-                                showarrow=False, yshift=12, font=dict(size=13)
-                            )
-                    
-                    fig.update_layout(
-                        xaxis_title="Dia da Semana",
-                        xaxis={'categoryorder': 'array', 'categoryarray': ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]},
-                        bargap=0.2
-                    )
-                    st.plotly_chart(fig, use_container_width=True)
-                else:
-                    contagem = df_filtrado_agend.groupby("Dia_Label").size().reset_index(name="Quantidade")
-                    contagem = contagem.merge(dias_df[["Dia_Label"]].drop_duplicates(), on="Dia_Label", how="right")
-                    contagem["Quantidade"] = contagem["Quantidade"].fillna(0)
-                    contagem = contagem.sort_values("Dia_Label")
-                    
-                    fig = px.bar(
-                        contagem, 
-                        x="Dia_Label", 
-                        y="Quantidade", 
-                        text="Quantidade",
-                        title="Agendamentos por dia"
-                    )
-                    fig.update_traces(textposition="outside")
-                    fig.update_layout(
-                        xaxis_title="Dia da Semana",
-                        xaxis={'categoryorder': 'array', 'categoryarray': ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]}
-                    )
-                    st.plotly_chart(fig, use_container_width=True)
+                fig = px.bar(
+                    contagem, 
+                    x="Dia_Label", 
+                    y="Quantidade", 
+                    text="Quantidade",
+                    title="Agendamentos por dia"
+                )
+                fig.update_traces(textposition="outside")
+                fig.update_layout(
+                    xaxis_title="Dia da Semana",
+                    xaxis={'categoryorder': 'array', 'categoryarray': ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]}
+                )
+                st.plotly_chart(fig, use_container_width=True)
+        
+        # Tabela com destaque para datas no passado
+        if not df_filtrado_agend.empty and "Zona" in df_filtrado_agend.columns:
+            cols_zona = ["Nome do Cliente", "Zona", "Bairro", "Cidade", "Data", "Horario", "Tipo",
+                         "Recomendante", "Profissão", "Status TA", "Erro_Data"]
+            cols_zona = [c for c in cols_zona if c in df_filtrado_agend.columns]
+            df_zona = df_filtrado_agend[cols_zona].copy()
+            df_zona["Data"] = df_zona["Data"].dt.strftime("%d/%m/%Y")
             
-            if not df_filtrado_agend.empty and "Zona" in df_filtrado_agend.columns:
-                cols_zona = ["Nome do Cliente", "Zona", "Bairro", "Cidade", "Data", "Horario", "Tipo",
-                             "Recomendante", "Profissão", "Status TA"]
-                cols_zona = [c for c in cols_zona if c in df_filtrado_agend.columns]
-                df_zona = df_filtrado_agend[cols_zona].copy()
-                df_zona["Data"] = df_zona["Data"].dt.strftime("%d/%m/%Y")
-                st.dataframe(df_zona.sort_values(["Zona", "Data"]), use_container_width=True, height=450)
-            elif not df_filtrado_agend.empty:
-                st.dataframe(df_filtrado_agend, use_container_width=True, height=450)
-            else:
-                st.info("Nenhum agendamento para as zonas selecionadas.")
+            def highlight_erro(row):
+                if row.get("Erro_Data", False):
+                    return ['background-color: #fecaca'] * len(row)
+                return [''] * len(row)
+            
+            styled_df = df_zona.style.apply(highlight_erro, axis=1)
+            st.dataframe(styled_df, use_container_width=True, height=450)
+        elif not df_filtrado_agend.empty:
+            st.dataframe(df_filtrado_agend, use_container_width=True, height=450)
+        else:
+            st.info("Nenhum agendamento para as zonas selecionadas.")
 
 with tab5:
     st.subheader("CS - Clientes sem contato recente")

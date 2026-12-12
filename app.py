@@ -398,7 +398,6 @@ with tab4:
         df_agend["Semana_Inicio"] = df_agend["Data"].dt.to_period("W-MON").dt.start_time
         dias_pt = {0: "Segunda", 1: "Terça", 2: "Quarta", 3: "Quinta", 4: "Sexta", 5: "Sábado", 6: "Domingo"}
         df_agend["Dia_Semana"] = df_agend["Data"].dt.dayofweek.map(dias_pt)
-        df_agend["Dia_Label"] = df_agend["Dia_Semana"]
         
         semanas_reais = sorted(df_agend["Semana_Inicio"].dropna().unique())
         semanas_labels = [f"Semana {pd.Timestamp(s).strftime('%d/%m/%Y')}" for s in semanas_reais]
@@ -416,7 +415,6 @@ with tab4:
         if "Zona" in df_temp.columns:
             zonas_disponiveis = sorted(df_temp["Zona"].dropna().unique().tolist())
             
-            # Reset apenas quando muda a semana
             if "ultima_semana_agend" not in st.session_state or st.session_state.ultima_semana_agend != semana_sel:
                 st.session_state.ultima_semana_agend = semana_sel
                 st.session_state["selecionar_todas_zonas"] = True
@@ -427,7 +425,6 @@ with tab4:
             
             selecionar_todas = st.checkbox("Selecionar todas", value=st.session_state.get("selecionar_todas_zonas", True), key="selecionar_todas_zonas")
             
-            # Só força todas para True quando "Selecionar todas" está marcado
             if selecionar_todas:
                 for zona in zonas_disponiveis:
                     st.session_state[f"zona_{zona}"] = True
@@ -448,7 +445,7 @@ with tab4:
         else:
             df_filtrado_agend = df_temp
         
-        # Gráfico por dia da semana
+        # Gráfico por dia da semana (com data no eixo X)
         if not df_filtrado_agend.empty:
             if semana_sel != "Todas":
                 inicio = data_semana
@@ -459,7 +456,13 @@ with tab4:
             
             dias_df = pd.DataFrame({"Data": dias_range})
             dias_df["Dia_Semana"] = dias_df["Data"].dt.dayofweek.map(dias_pt)
-            dias_df["Dia_Label"] = dias_df["Dia_Semana"]
+            dias_df["Dia_Label"] = dias_df.apply(
+                lambda row: f"{row['Dia_Semana']} - {row['Data'].strftime('%d/%m')}", axis=1
+            )
+            
+            # Mapeia o Dia_Label completo também no dataframe de agendamentos
+            data_to_label = dict(zip(dias_df["Data"], dias_df["Dia_Label"]))
+            df_filtrado_agend["Dia_Label"] = df_filtrado_agend["Data"].map(data_to_label)
             
             if tipo_agend == "Todos" and "Tipo" in df_filtrado_agend.columns:
                 contagem = df_filtrado_agend[["Dia_Label", "Tipo", "Nome do Cliente", "Bairro", "Zona", "Horario"]].copy()
@@ -477,6 +480,9 @@ with tab4:
                 contagem["Horario"] = contagem["Horario"].fillna("")
                 
                 totais = contagem.groupby("Dia_Label")["Quantidade"].sum().reset_index(name="Total")
+                
+                # Ordem correta dos dias com data
+                ordem_dias = dias_df["Dia_Label"].tolist()
                 
                 fig = px.bar(
                     contagem, 
@@ -507,7 +513,7 @@ with tab4:
                 
                 fig.update_layout(
                     xaxis_title="Dia da Semana",
-                    xaxis={'categoryorder': 'array', 'categoryarray': ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]},
+                    xaxis={'categoryorder': 'array', 'categoryarray': ordem_dias},
                     bargap=0.2,
                     height=450,
                     paper_bgcolor="rgba(0,0,0,0)",
@@ -518,7 +524,8 @@ with tab4:
                 contagem = df_filtrado_agend.groupby("Dia_Label").size().reset_index(name="Quantidade")
                 contagem = contagem.merge(dias_df[["Dia_Label"]].drop_duplicates(), on="Dia_Label", how="right")
                 contagem["Quantidade"] = contagem["Quantidade"].fillna(0)
-                contagem = contagem.sort_values("Dia_Label")
+                
+                ordem_dias = dias_df["Dia_Label"].tolist()
                 
                 fig = px.bar(
                     contagem, 
@@ -530,7 +537,7 @@ with tab4:
                 fig.update_traces(textposition="outside")
                 fig.update_layout(
                     xaxis_title="Dia da Semana",
-                    xaxis={'categoryorder': 'array', 'categoryarray': ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]},
+                    xaxis={'categoryorder': 'array', 'categoryarray': ordem_dias},
                     height=450,
                     paper_bgcolor="rgba(0,0,0,0)",
                     plot_bgcolor="rgba(0,0,0,0)"

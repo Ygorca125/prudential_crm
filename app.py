@@ -341,21 +341,27 @@ with tab4:
             if "Zona" in df_temp.columns:
                 zonas_disponiveis = sorted(df_temp["Zona"].dropna().unique().tolist())
                 
+                if "zonas_selecionadas" not in st.session_state:
+                    st.session_state.zonas_selecionadas = zonas_disponiveis
+                
+                default_zonas = [z for z in st.session_state.zonas_selecionadas if z in zonas_disponiveis]
+                if not default_zonas:
+                    default_zonas = zonas_disponiveis
+                
                 col_btn1, col_btn2 = st.columns(2)
                 with col_btn1:
                     if st.button("Selecionar Todas", use_container_width=True):
                         st.session_state.zonas_selecionadas = zonas_disponiveis
+                        st.rerun()
                 with col_btn2:
                     if st.button("Limpar", use_container_width=True):
                         st.session_state.zonas_selecionadas = []
-                
-                if "zonas_selecionadas" not in st.session_state:
-                    st.session_state.zonas_selecionadas = zonas_disponiveis
+                        st.rerun()
                 
                 zonas_sel = st.multiselect(
                     "Filtrar por Zona", 
                     zonas_disponiveis, 
-                    default=st.session_state.zonas_selecionadas,
+                    default=default_zonas,
                     key="multiselect_zona"
                 )
                 st.session_state.zonas_selecionadas = zonas_sel
@@ -412,7 +418,6 @@ with tab5:
         vendas_cs = vendas_df.copy()
         vendas_cs["Data_Emissao"] = pd.to_datetime(vendas_cs["Data Emissão Apolice"], errors="coerce")
         
-        # Data de referência: Último Contato ou Emissão se vazio
         if "Data Último Contato Com Cliente da base" in vendas_cs.columns:
             vendas_cs["Data_Referencia"] = pd.to_datetime(vendas_cs["Data Último Contato Com Cliente da base"], errors="coerce")
             vendas_cs["Data_Referencia"] = vendas_cs["Data_Referencia"].fillna(vendas_cs["Data_Emissao"])

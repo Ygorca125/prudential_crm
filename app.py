@@ -192,13 +192,19 @@ with tab2:
                          color="Cor", color_discrete_map="identity")
             fig.update_traces(textposition="inside")
             fig.add_hline(y=100, line_dash="dash", line_color="red", annotation_text="Meta 100")
-            fig.update_layout(xaxis_title="Semana", showlegend=False, xaxis_tickangle=-45)
+            fig.update_layout(
+                xaxis_title="Semana", 
+                showlegend=False, 
+                xaxis_tickangle=-45,
+                height=500,
+                yaxis_range=[0, max(semanal["Qtd"].max() * 1.3, 10)]
+            )
             st.plotly_chart(fig, use_container_width=True)
         
         st.subheader("Clientes por Zona (organização logística)")
         if "Zona" in df_rec.columns:
             cols_zona = ["Nome do Cliente", "Zona", "Bairro", "Cidade", "Data Coleta Recomendação", 
-                         "Recomendante", "Profissão", "Status TA"]
+                         "Telefone", "Recomendante", "Profissão", "Status TA"]
             cols_zona = [c for c in cols_zona if c in df_rec.columns]
             df_zona = df_rec[cols_zona].copy()
             if "Data Coleta Recomendação" in df_zona.columns:
@@ -317,18 +323,21 @@ with tab4:
     
     if not df_agend.empty:
         df_agend = df_agend.dropna(subset=["Data"])
-        
-        # Marca agendamentos no passado
-        df_agend["Erro_Data"] = df_agend["Data"] < hoje
+        df_agend = df_agend[df_agend["Data"] >= hoje]
         
         df_agend["Semana_Inicio"] = df_agend["Data"].dt.to_period("W-MON").dt.start_time
         dias_pt = {0: "Segunda", 1: "Terça", 2: "Quarta", 3: "Quinta", 4: "Sexta", 5: "Sábado", 6: "Domingo"}
         df_agend["Dia_Semana"] = df_agend["Data"].dt.dayofweek.map(dias_pt)
         df_agend["Dia_Label"] = df_agend["Dia_Semana"]
         
-        # Ordena semanas da mais recente para a mais antiga
-        semanas_df = df_agend[["Semana_Inicio"]].drop_duplicates().sort_values("Semana_Inicio", ascending=False)
-        semanas = ["Todas"] + [f"Semana {s.strftime('%d/%m/%Y')}" for s in semanas_df["Semana_Inicio"]]
+        # Apenas 4 opções: Semana Seguinte + próximas 2 semanas
+        hoje_semana = hoje - pd.Timedelta(days=hoje.dayofweek)
+        semanas_futuras = [
+            hoje_semana + pd.Timedelta(weeks=1),
+            hoje_semana + pd.Timedelta(weeks=2),
+            hoje_semana + pd.Timedelta(weeks=3)
+        ]
+        semanas = ["Todas"] + [f"Semana {s.strftime('%d/%m/%Y')}" for s in semanas_futuras]
         
         semana_sel = st.selectbox("Filtrar por semana", semanas, key="semana_agend")
         
@@ -419,7 +428,8 @@ with tab4:
                 fig.update_layout(
                     xaxis_title="Dia da Semana",
                     xaxis={'categoryorder': 'array', 'categoryarray': ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]},
-                    bargap=0.2
+                    bargap=0.2,
+                    height=450
                 )
                 st.plotly_chart(fig, use_container_width=True)
             else:
@@ -438,25 +448,18 @@ with tab4:
                 fig.update_traces(textposition="outside")
                 fig.update_layout(
                     xaxis_title="Dia da Semana",
-                    xaxis={'categoryorder': 'array', 'categoryarray': ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]}
+                    xaxis={'categoryorder': 'array', 'categoryarray': ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]},
+                    height=450
                 )
                 st.plotly_chart(fig, use_container_width=True)
         
-        # Tabela com destaque para datas no passado
         if not df_filtrado_agend.empty and "Zona" in df_filtrado_agend.columns:
             cols_zona = ["Nome do Cliente", "Zona", "Bairro", "Cidade", "Data", "Horario", "Tipo",
-                         "Recomendante", "Profissão", "Status TA", "Erro_Data"]
+                         "Recomendante", "Profissão", "Status TA"]
             cols_zona = [c for c in cols_zona if c in df_filtrado_agend.columns]
             df_zona = df_filtrado_agend[cols_zona].copy()
             df_zona["Data"] = df_zona["Data"].dt.strftime("%d/%m/%Y")
-            
-            def highlight_erro(row):
-                if row.get("Erro_Data", False):
-                    return ['background-color: #fecaca'] * len(row)
-                return [''] * len(row)
-            
-            styled_df = df_zona.style.apply(highlight_erro, axis=1)
-            st.dataframe(styled_df, use_container_width=True, height=450)
+            st.dataframe(df_zona.sort_values(["Zona", "Data"]), use_container_width=True, height=450)
         elif not df_filtrado_agend.empty:
             st.dataframe(df_filtrado_agend, use_container_width=True, height=450)
         else:

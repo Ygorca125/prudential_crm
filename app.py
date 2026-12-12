@@ -374,10 +374,10 @@ with tab4:
 with tab5:
     st.subheader("Aniversariantes (próximos 30 dias)")
     
-    if "Data Nascimento" not in df_filtrado.columns:
-        st.warning("Coluna 'Data Nascimento' não encontrada na base.")
+    if "Aniversário do Cliente" not in df_filtrado.columns:
+        st.warning("Coluna 'Aniversário do Cliente' não encontrada na base.")
     else:
-        df_aniv = df_filtrado.dropna(subset=["Data Nascimento"]).copy()
+        df_aniv = df_filtrado.dropna(subset=["Aniversário do Cliente"]).copy()
         if df_aniv.empty:
             st.info("Nenhum aniversário cadastrado.")
         else:
@@ -396,17 +396,15 @@ with tab5:
                 except:
                     return None
             
-            df_aniv["Proximo_Aniversario"] = df_aniv["Data Nascimento"].apply(calcular_proximo_aniv)
+            df_aniv["Proximo_Aniversario"] = df_aniv["Aniversário do Cliente"].apply(calcular_proximo_aniv)
             df_aniv = df_aniv.dropna(subset=["Proximo_Aniversario"])
             df_aniv = df_aniv[(df_aniv["Proximo_Aniversario"] >= hoje) & (df_aniv["Proximo_Aniversario"] <= limite)]
             
             if df_aniv.empty:
                 st.info("Nenhum aniversário nos próximos 30 dias.")
             else:
+                df_aniv = df_aniv.sort_values("Proximo_Aniversario")
                 df_aniv["Data Aniversário"] = df_aniv["Proximo_Aniversario"].dt.strftime("%d/%m/%Y")
                 cols = ["Nome do Cliente", "Telefone", "Data Aniversário", "Profissão", "Recomendante"]
                 cols = [c for c in cols if c in df_aniv.columns]
-                st.dataframe(df_aniv[cols].sort_values("Proximo_Aniversario"), use_container_width=True, height=400)
-
-with st.expander("Ver base filtrada completa"):
-    st.dataframe(df_filtrado, use_container_width=True)
+                st.dataframe(df_aniv[cols], use_container_width=True, height=400)

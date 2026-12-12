@@ -282,11 +282,13 @@ with tab4:
         if "Data Agendamento OI" in df_filtrado.columns:
             df_oi = df_filtrado.dropna(subset=["Data Agendamento OI"]).copy()
             df_oi["Data"] = pd.to_datetime(df_oi["Data Agendamento OI"], errors="coerce")
+            df_oi["Horario"] = df_oi.get("Horário OI Agendado", "")
             df_oi["Tipo"] = "OI"
             dfs.append(df_oi)
         if "Data agendamento do PC" in df_filtrado.columns:
             df_pc = df_filtrado.dropna(subset=["Data agendamento do PC"]).copy()
             df_pc["Data"] = pd.to_datetime(df_pc["Data agendamento do PC"], errors="coerce")
+            df_pc["Horario"] = df_pc.get("Horário PC", "")
             df_pc["Tipo"] = "PC"
             dfs.append(df_pc)
         
@@ -304,6 +306,7 @@ with tab4:
         else:
             df_agend = df_filtrado.dropna(subset=[data_col]).copy()
             df_agend["Data"] = pd.to_datetime(df_agend[data_col], errors="coerce")
+            df_agend["Horario"] = df_agend.get("Horário OI Agendado", "")
             df_agend["Tipo"] = "OI"
             st.markdown("**Agendamentos de OI**")
     else:
@@ -314,6 +317,7 @@ with tab4:
         else:
             df_agend = df_filtrado.dropna(subset=[data_col]).copy()
             df_agend["Data"] = pd.to_datetime(df_agend[data_col], errors="coerce")
+            df_agend["Horario"] = df_agend.get("Horário PC", "")
             df_agend["Tipo"] = "PC"
             st.markdown("**Agendamentos de PC**")
     
@@ -331,6 +335,13 @@ with tab4:
                 axis=1
             )
             
+            # Cria label com horário quando existir
+            df_agend["Data_Horario"] = df_agend.apply(
+                lambda row: f"{row['Data'].strftime('%d/%m')} {row['Horario']}" if pd.notna(row.get('Horario')) and str(row['Horario']).strip() not in ["", "None", "nan"] 
+                else row['Data'].strftime('%d/%m'),
+                axis=1
+            )
+            
             semanas_df = df_agend[["Semana_Label", "Semana_Inicio"]].drop_duplicates().sort_values("Semana_Inicio", ascending=False)
             semanas = ["Todas"] + semanas_df["Semana_Label"].tolist()
             
@@ -338,31 +349,34 @@ with tab4:
             
             df_filtrado_agend = df_agend if semana_sel == "Todas" else df_agend[df_agend["Semana_Label"] == semana_sel]
             
-            # Gráfico com cores (OI amarelo, PC verde)
+            # Gráfico com horário no hover e cores
             if tipo_agend == "Todos" and "Tipo" in df_filtrado_agend.columns:
-                contagem = df_filtrado_agend.groupby(["Semana_Label", "Semana_Inicio", "Tipo"]).size().reset_index(name="Quantidade")
+                contagem = df_filtrado_agend.groupby(["Semana_Label", "Semana_Inicio", "Tipo", "Data_Horario"]).size().reset_index(name="Quantidade")
                 contagem = contagem.sort_values("Semana_Inicio")
                 
                 fig = px.bar(contagem, x="Semana_Label", y="Quantidade", color="Tipo",
                              color_discrete_map={"OI": "#fbbf24", "PC": "#22c55e"},
-                             text="Quantidade", title="Agendamentos futuros por semana",
+                             text="Quantidade", 
+                             hover_data=["Data_Horario"],
+                             title="Agendamentos futuros por semana",
                              barmode="group")
                 fig.update_traces(textposition="inside")
                 fig.update_layout(xaxis_title="Semana", xaxis_tickangle=-45)
                 st.plotly_chart(fig, use_container_width=True)
             else:
-                contagem = df_filtrado_agend.groupby(["Semana_Label", "Semana_Inicio"]).size().reset_index(name="Quantidade")
+                contagem = df_filtrado_agend.groupby(["Semana_Label", "Semana_Inicio", "Data_Horario"]).size().reset_index(name="Quantidade")
                 contagem = contagem.sort_values("Semana_Inicio")
                 
                 if not contagem.empty:
                     fig = px.bar(contagem, x="Semana_Label", y="Quantidade", text="Quantidade",
+                                 hover_data=["Data_Horario"],
                                  title="Agendamentos futuros por semana")
                     fig.update_traces(textposition="inside")
                     fig.update_layout(xaxis_title="Semana", xaxis_tickangle=-45)
                     st.plotly_chart(fig, use_container_width=True)
             
             if "Zona" in df_filtrado_agend.columns:
-                cols_zona = ["Nome do Cliente", "Zona", "Bairro", "Cidade", "Data", "Tipo",
+                cols_zona = ["Nome do Cliente", "Zona", "Bairro", "Cidade", "Data", "Horario", "Tipo",
                              "Recomendante", "Profissão", "Status TA"]
                 cols_zona = [c for c in cols_zona if c in df_filtrado_agend.columns]
                 df_zona = df_filtrado_agend[cols_zona].copy()

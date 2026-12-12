@@ -395,31 +395,18 @@ with tab4:
         df_agend = df_agend.dropna(subset=["Data"])
         df_agend = df_agend[df_agend["Data"] >= hoje]
         
+        # Correção: Semana sempre começa na segunda-feira
         df_agend["Semana_Inicio"] = df_agend["Data"].dt.to_period("W-MON").dt.start_time
         dias_pt = {0: "Segunda", 1: "Terça", 2: "Quarta", 3: "Quinta", 4: "Sexta", 5: "Sábado", 6: "Domingo"}
         df_agend["Dia_Semana"] = df_agend["Data"].dt.dayofweek.map(dias_pt)
         df_agend["Dia_Label"] = df_agend["Dia_Semana"]
         
-        # Próxima segunda-feira a partir de hoje
-        dias_ate_proxima_segunda = (7 - hoje.dayofweek) % 7
-        if dias_ate_proxima_segunda == 0:
-            dias_ate_proxima_segunda = 7
-        proxima_segunda = hoje + pd.Timedelta(days=dias_ate_proxima_segunda)
-        
-        # Gera as próximas semanas (dinâmico)
-        semanas_futuras = []
-        for i in range(4):  # Mostra as próximas 4 semanas
-            semana = proxima_segunda + pd.Timedelta(weeks=i)
-            semanas_futuras.append(semana)
-        
-        # Filtra apenas as semanas que existem na base (opcional, mas mantém limpo)
-        semanas_existentes = sorted(df_agend["Semana_Inicio"].dropna().unique())
-        semanas_futuras = [s for s in semanas_futuras if s in semanas_existentes or True]
-        
-        semanas_labels = [f"Semana {pd.Timestamp(s).strftime('%d/%m/%Y')}" for s in semanas_futuras]
+        # Gera lista de semanas reais que existem nos dados (a partir de hoje)
+        semanas_reais = sorted(df_agend["Semana_Inicio"].dropna().unique())
+        semanas_labels = [f"Semana {pd.Timestamp(s).strftime('%d/%m/%Y')}" for s in semanas_reais]
         semanas = ["Todas"] + semanas_labels
         
-        # Define a próxima semana como padrão
+        # Define a próxima semana como padrão (primeira da lista)
         default_index = 1 if len(semanas) > 1 else 0
         semana_sel = st.selectbox("Filtrar por semana", semanas, index=default_index, key="semana_agend")
         
@@ -464,7 +451,7 @@ with tab4:
         else:
             df_filtrado_agend = df_temp
         
-        # Gráfico por dia da semana (cada cliente separado + nome fixo + borda de separação)
+        # Gráfico por dia da semana
         if not df_filtrado_agend.empty:
             if semana_sel != "Todas":
                 inicio = data_semana
@@ -478,7 +465,6 @@ with tab4:
             dias_df["Dia_Label"] = dias_df["Dia_Semana"]
             
             if tipo_agend == "Todos" and "Tipo" in df_filtrado_agend.columns:
-                # Cada linha = 1 cliente
                 contagem = df_filtrado_agend[["Dia_Label", "Tipo", "Nome do Cliente", "Bairro", "Zona"]].copy()
                 contagem["Quantidade"] = 1
                 
@@ -503,7 +489,6 @@ with tab4:
                     custom_data=["Bairro", "Zona"]
                 )
                 
-                # Borda branca para separar visualmente os segmentos da mesma cor + nome fixo
                 fig.update_traces(
                     textposition="inside",
                     textfont=dict(size=11, color="white"),
@@ -551,7 +536,7 @@ with tab4:
                 )
                 st.plotly_chart(fig, use_container_width=True)
         
-        # Tabela com Data como primeira coluna
+        # Tabela
         if not df_filtrado_agend.empty:
             cols_agend = ["Data", "Tipo", "Nome do Cliente", "Telefone", "Zona", "Bairro", "Cidade", "Horario",
                           "Status PC", "Recomendante", "Profissão"]

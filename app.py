@@ -433,7 +433,6 @@ with tab4:
             
             for i, zona in enumerate(zonas_disponiveis):
                 with cols_zonas[i]:
-                    # Se "Selecionar todas" estiver marcado, força o valor True
                     valor_padrao = True if selecionar_todas else st.session_state.get(f"zona_{zona}", True)
                     checked = st.checkbox(zona, value=valor_padrao, key=f"zona_{zona}")
                     if checked:
@@ -446,7 +445,7 @@ with tab4:
         else:
             df_filtrado_agend = df_temp
         
-        # Gráfico por dia da semana
+        # Gráfico por dia da semana (corrigido)
         if not df_filtrado_agend.empty:
             if semana_sel != "Todas":
                 inicio = data_semana
@@ -460,17 +459,23 @@ with tab4:
             dias_df["Dia_Label"] = dias_df["Dia_Semana"]
             
             if tipo_agend == "Todos" and "Tipo" in df_filtrado_agend.columns:
-                # Prepara dados para hover limpo
+                # Agregação segura
+                def safe_join(series):
+                    return "<br>".join(series.dropna().astype(str)) if not series.dropna().empty else ""
+                
                 contagem = df_filtrado_agend.groupby(["Dia_Label", "Tipo"]).agg(
-                    Quantidade=("Nome do Cliente", "size"),
-                    Clientes=("Nome do Cliente", lambda x: "<br>".join(x.astype(str))),
-                    Bairros=("Bairro", lambda x: "<br>".join(x.astype(str))),
-                    Zonas=("Zona", lambda x: "<br>".join(x.astype(str)))
+                    Quantidade=("Nome do Cliente", "count"),
+                    Clientes=("Nome do Cliente", safe_join),
+                    Bairros=("Bairro", safe_join),
+                    Zonas=("Zona", safe_join)
                 ).reset_index()
                 
                 contagem = contagem.merge(dias_df[["Dia_Label"]].drop_duplicates(), on="Dia_Label", how="right")
-                contagem["Quantidade"] = contagem["Quantidade"].fillna(0)
+                contagem["Quantidade"] = contagem["Quantidade"].fillna(0).astype(int)
                 contagem["Tipo"] = contagem["Tipo"].fillna("Sem")
+                contagem["Clientes"] = contagem["Clientes"].fillna("")
+                contagem["Bairros"] = contagem["Bairros"].fillna("")
+                contagem["Zonas"] = contagem["Zonas"].fillna("")
                 contagem = contagem.sort_values("Dia_Label")
                 
                 totais = contagem.groupby("Dia_Label")["Quantidade"].sum().reset_index(name="Total")

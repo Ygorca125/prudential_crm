@@ -416,6 +416,7 @@ with tab4:
         if "Zona" in df_temp.columns:
             zonas_disponiveis = sorted(df_temp["Zona"].dropna().unique().tolist())
             
+            # Reset apenas quando muda a semana
             if "ultima_semana_agend" not in st.session_state or st.session_state.ultima_semana_agend != semana_sel:
                 st.session_state.ultima_semana_agend = semana_sel
                 st.session_state["selecionar_todas_zonas"] = True
@@ -426,20 +427,17 @@ with tab4:
             
             selecionar_todas = st.checkbox("Selecionar todas", value=st.session_state.get("selecionar_todas_zonas", True), key="selecionar_todas_zonas")
             
-            # Ajuste: força marcar ou desmarcar todas conforme o checkbox principal
+            # Só força todas para True quando "Selecionar todas" está marcado
             if selecionar_todas:
                 for zona in zonas_disponiveis:
                     st.session_state[f"zona_{zona}"] = True
-            else:
-                for zona in zonas_disponiveis:
-                    st.session_state[f"zona_{zona}"] = False
             
             zonas_selecionadas = []
             cols_zonas = st.columns(max(len(zonas_disponiveis), 1))
             
             for i, zona in enumerate(zonas_disponiveis):
                 with cols_zonas[i]:
-                    checked = st.checkbox(zona, value=st.session_state.get(f"zona_{zona}", False), key=f"zona_{zona}")
+                    checked = st.checkbox(zona, value=st.session_state.get(f"zona_{zona}", True), key=f"zona_{zona}")
                     if checked:
                         zonas_selecionadas.append(zona)
             

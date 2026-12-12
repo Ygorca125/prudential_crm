@@ -119,7 +119,7 @@ fig.update_layout(height=280, margin=dict(l=20, r=20, t=30, b=20))
 st.plotly_chart(fig, use_container_width=True)
 
 # Abas
-tab1, tab2, tab3 = st.tabs(["Delays", "Recomendações", "Vendas"])
+tab1, tab2, tab3, tab4 = st.tabs(["Delays", "Recomendações", "Vendas", "Agendamentos"])
 
 with tab1:
     tipo = st.radio("Tipo de Delay", ["OI", "PC"], horizontal=True)
@@ -271,6 +271,54 @@ with tab3:
         cols = [c for c in cols if c in vendas_df.columns]
         st.markdown("**Apólices emitidas** (mais antigas primeiro)")
         st.dataframe(vendas_df[cols], use_container_width=True, height=350)
+
+with tab4:
+    st.subheader("Agendamentos")
+    
+    tipo_agend = st.radio("Tipo de Agendamento", ["OI", "PC"], horizontal=True)
+    
+    if tipo_agend == "OI":
+        data_col = "Data Agendamento OI"
+        st.markdown("**Agendamentos de OI**")
+    else:
+        data_col = "Data agendamento do PC"
+        st.markdown("**Agendamentos de PC**")
+    
+    if data_col not in df_filtrado.columns:
+        st.warning(f"Coluna '{data_col}' não encontrada na base.")
+    else:
+        df_agend = df_filtrado.dropna(subset=[data_col]).copy()
+        if df_agend.empty:
+            st.info("Nenhum agendamento encontrado.")
+        else:
+            df_agend["Data"] = pd.to_datetime(df_agend[data_col], errors="coerce")
+            df_agend = df_agend.dropna(subset=["Data"])
+            df_agend["Semana_Inicio"] = df_agend["Data"].dt.to_period("W-MON").dt.start_time
+            df_agend["Numero_Semana"] = df_agend["Semana_Inicio"].dt.isocalendar().week
+            df_agend["Semana_Label"] = df_agend.apply(
+                lambda row: f"Semana {int(row['Numero_Semana'])} - {row['Semana_Inicio'].strftime('%d/%m/%Y')}",
+                axis=1
+            )
+            
+            semanas_df = df_agend[["Semana_Label", "Semana_Inicio"]].drop_duplicates().sort_values("Semana_Inicio", ascending=False)
+            semanas = ["Todas"] + semanas_df["Semana_Label"].tolist()
+            
+            semana_sel = st.selectbox("Filtrar por semana", semanas, key=f"semana_{tipo_agend}")
+            
+            if semana_sel != "Todas":
+                df_agend = df_agend[df_agend["Semana_Label"] == semana_sel]
+            
+            # Tabela por Zona
+            if "Zona" in df_agend.columns:
+                cols_zona = ["Nome do Cliente", "Zona", "Bairro", "Cidade", data_col, 
+                             "Recomendante", "Profissão", "Status TA"]
+                cols_zona = [c for c in cols_zona if c in df_agend.columns]
+                df_zona = df_agend[cols_zona].copy()
+                if data_col in df_zona.columns:
+                    df_zona[data_col] = pd.to_datetime(df_zona[data_col], errors="coerce").dt.strftime("%d/%m/%Y")
+                st.dataframe(df_zona.sort_values("Zona"), use_container_width=True, height=450)
+            else:
+                st.dataframe(df_agend, use_container_width=True, height=450)
 
 with st.expander("Ver base filtrada completa"):
     st.dataframe(df_filtrado, use_container_width=True)

@@ -395,6 +395,7 @@ with tab4:
         df_agend = df_agend.dropna(subset=["Data"])
         df_agend = df_agend[df_agend["Data"] >= hoje]
         
+        # Semana sempre começa na segunda-feira
         df_agend["Semana_Inicio"] = df_agend["Data"].dt.to_period("W-MON").dt.start_time
         dias_pt = {0: "Segunda", 1: "Terça", 2: "Quarta", 3: "Quinta", 4: "Sexta", 5: "Sábado", 6: "Domingo"}
         df_agend["Dia_Semana"] = df_agend["Data"].dt.dayofweek.map(dias_pt)
@@ -445,10 +446,11 @@ with tab4:
         else:
             df_filtrado_agend = df_temp
         
-        # Gráfico por dia da semana (com data no eixo X)
+        # Gráfico por dia da semana (semana sempre começa na segunda)
         if not df_filtrado_agend.empty:
             if semana_sel != "Todas":
-                inicio = data_semana
+                # Garante que o início da semana é sempre segunda-feira
+                inicio = data_semana - pd.Timedelta(days=data_semana.dayofweek)
                 dias_range = pd.date_range(inicio, periods=7, freq="D")
             else:
                 inicio = pd.Timestamp.now().normalize() - pd.Timedelta(days=pd.Timestamp.now().dayofweek)
@@ -460,7 +462,6 @@ with tab4:
                 lambda row: f"{row['Dia_Semana']} - {row['Data'].strftime('%d/%m')}", axis=1
             )
             
-            # Mapeia o Dia_Label completo também no dataframe de agendamentos
             data_to_label = dict(zip(dias_df["Data"], dias_df["Dia_Label"]))
             df_filtrado_agend["Dia_Label"] = df_filtrado_agend["Data"].map(data_to_label)
             
@@ -481,7 +482,6 @@ with tab4:
                 
                 totais = contagem.groupby("Dia_Label")["Quantidade"].sum().reset_index(name="Total")
                 
-                # Ordem correta dos dias com data
                 ordem_dias = dias_df["Dia_Label"].tolist()
                 
                 fig = px.bar(

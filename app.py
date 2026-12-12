@@ -335,7 +335,6 @@ with tab4:
                 axis=1
             )
             
-            # Cria label com horário quando existir
             df_agend["Data_Horario"] = df_agend.apply(
                 lambda row: f"{row['Data'].strftime('%d/%m')} {row['Horario']}" if pd.notna(row.get('Horario')) and str(row['Horario']).strip() not in ["", "None", "nan"] 
                 else row['Data'].strftime('%d/%m'),
@@ -347,10 +346,21 @@ with tab4:
             
             semana_sel = st.selectbox("Filtrar por semana", semanas, key="semana_agend")
             
-            df_filtrado_agend = df_agend if semana_sel == "Todas" else df_agend[df_agend["Semana_Label"] == semana_sel]
+            df_temp = df_agend if semana_sel == "Todas" else df_agend[df_agend["Semana_Label"] == semana_sel]
             
-            # Gráfico com horário no hover e cores
-            if tipo_agend == "Todos" and "Tipo" in df_filtrado_agend.columns:
+            # Filtro por Zona
+            if "Zona" in df_temp.columns:
+                zonas_disponiveis = sorted(df_temp["Zona"].dropna().unique().tolist())
+                zonas_sel = st.multiselect("Filtrar por Zona", zonas_disponiveis, default=zonas_disponiveis)
+                if zonas_sel:
+                    df_filtrado_agend = df_temp[df_temp["Zona"].isin(zonas_sel)]
+                else:
+                    df_filtrado_agend = df_temp
+            else:
+                df_filtrado_agend = df_temp
+            
+            # Gráfico
+            if tipo_agend == "Todos" and "Tipo" in df_filtrado_agend.columns and not df_filtrado_agend.empty:
                 contagem = df_filtrado_agend.groupby(["Semana_Label", "Semana_Inicio", "Tipo", "Data_Horario"]).size().reset_index(name="Quantidade")
                 contagem = contagem.sort_values("Semana_Inicio")
                 
@@ -363,7 +373,7 @@ with tab4:
                 fig.update_traces(textposition="inside")
                 fig.update_layout(xaxis_title="Semana", xaxis_tickangle=-45)
                 st.plotly_chart(fig, use_container_width=True)
-            else:
+            elif not df_filtrado_agend.empty:
                 contagem = df_filtrado_agend.groupby(["Semana_Label", "Semana_Inicio", "Data_Horario"]).size().reset_index(name="Quantidade")
                 contagem = contagem.sort_values("Semana_Inicio")
                 
@@ -375,14 +385,14 @@ with tab4:
                     fig.update_layout(xaxis_title="Semana", xaxis_tickangle=-45)
                     st.plotly_chart(fig, use_container_width=True)
             
-            if "Zona" in df_filtrado_agend.columns:
+            if not df_filtrado_agend.empty and "Zona" in df_filtrado_agend.columns:
                 cols_zona = ["Nome do Cliente", "Zona", "Bairro", "Cidade", "Data", "Horario", "Tipo",
                              "Recomendante", "Profissão", "Status TA"]
                 cols_zona = [c for c in cols_zona if c in df_filtrado_agend.columns]
                 df_zona = df_filtrado_agend[cols_zona].copy()
                 df_zona["Data"] = df_zona["Data"].dt.strftime("%d/%m/%Y")
                 st.dataframe(df_zona.sort_values("Zona"), use_container_width=True, height=450)
-            else:
+            elif not df_filtrado_agend.empty:
                 st.dataframe(df_filtrado_agend, use_container_width=True, height=450)
 
 with tab5:
@@ -422,3 +432,6 @@ with tab5:
                 cols = ["Nome do Cliente", "Telefone", "Data Aniversário", "Profissão", "Recomendante"]
                 cols = [c for c in cols if c in df_aniv.columns]
                 st.dataframe(df_aniv[cols], use_container_width=True, height=400)
+
+with st.expander("Ver base filtrada completa"):
+    st.dataframe(df_filtrado, use_container_width=True)

@@ -3,7 +3,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import numpy as np
-from datetime import datetime
+from datetime import datetime, timedelta
 
 st.set_page_config(page_title="Funil Prudential", layout="wide", page_icon="📊")
 
@@ -119,7 +119,7 @@ fig.update_layout(height=280, margin=dict(l=20, r=20, t=30, b=20))
 st.plotly_chart(fig, use_container_width=True)
 
 # Abas
-tab1, tab2, tab3, tab4 = st.tabs(["Delays", "Recomendações", "Vendas", "Agendamentos"])
+tab1, tab2, tab3, tab4, tab5 = st.tabs(["Delays", "Recomendações", "Vendas", "Agendamentos", "Aniversariantes"])
 
 with tab1:
     tipo = st.radio("Tipo de Delay", ["OI", "PC"], horizontal=True)
@@ -292,6 +292,7 @@ with tab4:
         
         if not dfs:
             st.warning("Nenhuma coluna de agendamento encontrada.")
+            df_agend = pd.DataFrame()
         else:
             df_agend = pd.concat(dfs, ignore_index=True)
             st.markdown("**Agendamentos de OI + PC**")
@@ -316,7 +317,7 @@ with tab4:
             df_agend["Tipo"] = "PC"
             st.markdown("**Agendamentos de PC**")
     
-    if 'df_agend' in locals() and not df_agend.empty:
+    if not df_agend.empty:
         df_agend = df_agend.dropna(subset=["Data"])
         df_agend = df_agend[df_agend["Data"] >= hoje]
         
@@ -337,15 +338,28 @@ with tab4:
             
             df_filtrado_agend = df_agend if semana_sel == "Todas" else df_agend[df_agend["Semana_Label"] == semana_sel]
             
-            contagem = df_filtrado_agend.groupby(["Semana_Label", "Semana_Inicio"]).size().reset_index(name="Quantidade")
-            contagem = contagem.sort_values("Semana_Inicio")
-            
-            if not contagem.empty:
-                fig = px.bar(contagem, x="Semana_Label", y="Quantidade", text="Quantidade",
-                             title="Agendamentos futuros por semana")
+            # Gráfico com cores (OI amarelo, PC verde)
+            if tipo_agend == "Todos" and "Tipo" in df_filtrado_agend.columns:
+                contagem = df_filtrado_agend.groupby(["Semana_Label", "Semana_Inicio", "Tipo"]).size().reset_index(name="Quantidade")
+                contagem = contagem.sort_values("Semana_Inicio")
+                
+                fig = px.bar(contagem, x="Semana_Label", y="Quantidade", color="Tipo",
+                             color_discrete_map={"OI": "#fbbf24", "PC": "#22c55e"},
+                             text="Quantidade", title="Agendamentos futuros por semana",
+                             barmode="group")
                 fig.update_traces(textposition="inside")
                 fig.update_layout(xaxis_title="Semana", xaxis_tickangle=-45)
                 st.plotly_chart(fig, use_container_width=True)
+            else:
+                contagem = df_filtrado_agend.groupby(["Semana_Label", "Semana_Inicio"]).size().reset_index(name="Quantidade")
+                contagem = contagem.sort_values("Semana_Inicio")
+                
+                if not contagem.empty:
+                    fig = px.bar(contagem, x="Semana_Label", y="Quantidade", text="Quantidade",
+                                 title="Agendamentos futuros por semana")
+                    fig.update_traces(textposition="inside")
+                    fig.update_layout(xaxis_title="Semana", xaxis_tickangle=-45)
+                    st.plotly_chart(fig, use_container_width=True)
             
             if "Zona" in df_filtrado_agend.columns:
                 cols_zona = ["Nome do Cliente", "Zona", "Bairro", "Cidade", "Data", "Tipo",
@@ -356,6 +370,43 @@ with tab4:
                 st.dataframe(df_zona.sort_values("Zona"), use_container_width=True, height=450)
             else:
                 st.dataframe(df_filtrado_agend, use_container_width=True, height=450)
+
+with tab5:
+    st.subheader("Aniversariantes (próximos 30 dias)")
+    
+    if "Aniversário do Cliente" not in df_filtrado.columns:
+        st.warning("Coluna 'Aniversário do Cliente' não encontrada na base.")
+    else:
+        df_aniv = df_filtrado.dropna(subset=["Aniversário do Cliente"]).copy()
+        if df_aniv.empty:
+            st.info("Nenhum aniversário cadastrado.")
+        else:
+            hoje = datetime.now()
+            limite = hoje + timedelta(days=30)
+            
+            def calcular_proximo_aniv(data_nasc_str):
+                try:
+                    data_nasc = pd.to_datetime(data_nasc_str, dayfirst=True, errors="coerce")
+                    if pd.isna(data_nasc):
+                        return None
+                    proximo = data_nasc.replace(year=hoje.year)
+                    if proximo < hoje:
+                        proximo = proximo.replace(year=hoje.year + 1)
+                    return proximo
+                except:
+                    return None
+            
+            df_aniv["Proximo_Aniversario"] = df_aniv["Aniversário do Cliente"].apply(calcular_proximo_aniv)
+            df_aniv = df_aniv.dropna(subset=["Proximo_Aniversario"])
+            df_aniv = df_aniv[(df_aniv["Proximo_Aniversario"] >= hoje) & (df_aniv["Proximo_Aniversario"] <= limite)]
+            
+            if df_aniv.empty:
+                st.info("Nenhum aniversário nos próximos 30 dias.")
+            else:
+                df_aniv["Data Aniversário"] = df_aniv["Proximo_Aniversario"].dt.strftime("%d/%m/%Y")
+                cols = ["Nome do Cliente", "Telefone", "Data Aniversário", "Profissão", "Recomendante"]
+                cols = [c for c in cols if c in df_aniv.columns]
+                st.dataframe(df_aniv[cols].sort_values("Proximo_Aniversario"), use_container_width=True, height=400)
 
 with st.expander("Ver base filtrada completa"):
     st.dataframe(df_filtrado, use_container_width=True)

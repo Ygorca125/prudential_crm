@@ -400,13 +400,28 @@ with tab4:
         df_agend["Dia_Semana"] = df_agend["Data"].dt.dayofweek.map(dias_pt)
         df_agend["Dia_Label"] = df_agend["Dia_Semana"]
         
-        # Semanas futuras disponíveis
-        hoje_semana = hoje - pd.Timedelta(days=hoje.dayofweek)
-        semanas_futuras = sorted(df_agend["Semana_Inicio"].dropna().unique())
-        semanas_futuras = [s for s in semanas_futuras if s >= hoje_semana]
-        semanas = ["Todas"] + [f"Semana {pd.Timestamp(s).strftime('%d/%m/%Y')}" for s in semanas_futuras]
+        # Próxima segunda-feira a partir de hoje
+        dias_ate_proxima_segunda = (7 - hoje.dayofweek) % 7
+        if dias_ate_proxima_segunda == 0:
+            dias_ate_proxima_segunda = 7
+        proxima_segunda = hoje + pd.Timedelta(days=dias_ate_proxima_segunda)
         
-        semana_sel = st.selectbox("Filtrar por semana", semanas, key="semana_agend")
+        # Gera as próximas semanas (dinâmico)
+        semanas_futuras = []
+        for i in range(4):  # Mostra as próximas 4 semanas
+            semana = proxima_segunda + pd.Timedelta(weeks=i)
+            semanas_futuras.append(semana)
+        
+        # Filtra apenas as semanas que existem na base (opcional, mas mantém limpo)
+        semanas_existentes = sorted(df_agend["Semana_Inicio"].dropna().unique())
+        semanas_futuras = [s for s in semanas_futuras if s in semanas_existentes or True]
+        
+        semanas_labels = [f"Semana {pd.Timestamp(s).strftime('%d/%m/%Y')}" for s in semanas_futuras]
+        semanas = ["Todas"] + semanas_labels
+        
+        # Define a próxima semana como padrão
+        default_index = 1 if len(semanas) > 1 else 0
+        semana_sel = st.selectbox("Filtrar por semana", semanas, index=default_index, key="semana_agend")
         
         if semana_sel != "Todas":
             data_semana = pd.to_datetime(semana_sel.replace("Semana ", ""), dayfirst=True)

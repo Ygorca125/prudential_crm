@@ -428,13 +428,17 @@ with tab4:
             
             selecionar_todas = st.checkbox("Selecionar todas", value=st.session_state.get("selecionar_todas_zonas", True), key="selecionar_todas_zonas")
             
+            # Força todas as caixas quando "Selecionar todas" está marcado
+            if selecionar_todas:
+                for zona in zonas_disponiveis:
+                    st.session_state[f"zona_{zona}"] = True
+            
             zonas_selecionadas = []
             cols_zonas = st.columns(max(len(zonas_disponiveis), 1))
             
             for i, zona in enumerate(zonas_disponiveis):
                 with cols_zonas[i]:
-                    valor_padrao = True if selecionar_todas else st.session_state.get(f"zona_{zona}", True)
-                    checked = st.checkbox(zona, value=valor_padrao, key=f"zona_{zona}")
+                    checked = st.checkbox(zona, value=st.session_state.get(f"zona_{zona}", True), key=f"zona_{zona}")
                     if checked:
                         zonas_selecionadas.append(zona)
             
@@ -445,7 +449,7 @@ with tab4:
         else:
             df_filtrado_agend = df_temp
         
-        # Gráfico por dia da semana (corrigido)
+        # Gráfico por dia da semana (cada cliente separado no hover)
         if not df_filtrado_agend.empty:
             if semana_sel != "Todas":
                 inicio = data_semana
@@ -459,24 +463,16 @@ with tab4:
             dias_df["Dia_Label"] = dias_df["Dia_Semana"]
             
             if tipo_agend == "Todos" and "Tipo" in df_filtrado_agend.columns:
-                # Agregação segura
-                def safe_join(series):
-                    return "<br>".join(series.dropna().astype(str)) if not series.dropna().empty else ""
-                
-                contagem = df_filtrado_agend.groupby(["Dia_Label", "Tipo"]).agg(
-                    Quantidade=("Nome do Cliente", "count"),
-                    Clientes=("Nome do Cliente", safe_join),
-                    Bairros=("Bairro", safe_join),
-                    Zonas=("Zona", safe_join)
-                ).reset_index()
+                # Cada linha = 1 cliente (não junta mais)
+                contagem = df_filtrado_agend[["Dia_Label", "Tipo", "Nome do Cliente", "Bairro", "Zona"]].copy()
+                contagem["Quantidade"] = 1
                 
                 contagem = contagem.merge(dias_df[["Dia_Label"]].drop_duplicates(), on="Dia_Label", how="right")
-                contagem["Quantidade"] = contagem["Quantidade"].fillna(0).astype(int)
+                contagem["Quantidade"] = contagem["Quantidade"].fillna(0)
                 contagem["Tipo"] = contagem["Tipo"].fillna("Sem")
-                contagem["Clientes"] = contagem["Clientes"].fillna("")
-                contagem["Bairros"] = contagem["Bairros"].fillna("")
-                contagem["Zonas"] = contagem["Zonas"].fillna("")
-                contagem = contagem.sort_values("Dia_Label")
+                contagem["Nome do Cliente"] = contagem["Nome do Cliente"].fillna("")
+                contagem["Bairro"] = contagem["Bairro"].fillna("")
+                contagem["Zona"] = contagem["Zona"].fillna("")
                 
                 totais = contagem.groupby("Dia_Label")["Quantidade"].sum().reset_index(name="Total")
                 
@@ -486,14 +482,12 @@ with tab4:
                     y="Quantidade", 
                     color="Tipo",
                     color_discrete_map={"OI": "#fbbf24", "PC": "#22c55e", "Sem": "#e5e7eb"},
-                    text="Quantidade",
                     title="Agendamentos por dia",
                     barmode="stack",
-                    custom_data=["Clientes", "Bairros", "Zonas"]
+                    custom_data=["Nome do Cliente", "Bairro", "Zona"]
                 )
                 
                 fig.update_traces(
-                    textposition="inside",
                     hovertemplate="<b>%{x}</b><br>Tipo: %{fullData.name}<br>Nome: %{customdata[0]}<br>Bairro: %{customdata[1]}<br>Zona: %{customdata[2]}<extra></extra>"
                 )
                 

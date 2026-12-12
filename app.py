@@ -348,62 +348,42 @@ with tab4:
             
             df_temp = df_agend if semana_sel == "Todas" else df_agend[df_agend["Semana_Label"] == semana_sel]
             
-            # Filtro de Zona mais rápido
+            # Filtro por Zona
             if "Zona" in df_temp.columns:
                 zonas_disponiveis = sorted(df_temp["Zona"].dropna().unique().tolist())
-                
-                col_btn1, col_btn2, col_sel = st.columns([1, 1, 4])
-                with col_btn1:
-                    if st.button("Selecionar Todas", use_container_width=True):
-                        st.session_state.zonas_selecionadas = zonas_disponiveis
-                with col_btn2:
-                    if st.button("Limpar", use_container_width=True):
-                        st.session_state.zonas_selecionadas = []
-                
-                if "zonas_selecionadas" not in st.session_state:
-                    st.session_state.zonas_selecionadas = zonas_disponiveis
-                
-                zonas_sel = st.multiselect(
-                    "Filtrar por Zona", 
-                    zonas_disponiveis, 
-                    default=st.session_state.zonas_selecionadas,
-                    key="multiselect_zona"
-                )
-                st.session_state.zonas_selecionadas = zonas_sel
-                
+                zonas_sel = st.multiselect("Filtrar por Zona", zonas_disponiveis, default=zonas_disponiveis)
                 if zonas_sel:
                     df_filtrado_agend = df_temp[df_temp["Zona"].isin(zonas_sel)]
                 else:
-                    df_filtrado_agend = df_temp.iloc[0:0]  # vazio se limpar
+                    df_filtrado_agend = df_temp
             else:
                 df_filtrado_agend = df_temp
             
             # Gráfico
-            if not df_filtrado_agend.empty:
-                if tipo_agend == "Todos" and "Tipo" in df_filtrado_agend.columns:
-                    contagem = df_filtrado_agend.groupby(["Semana_Label", "Semana_Inicio", "Tipo", "Data_Horario"]).size().reset_index(name="Quantidade")
-                    contagem = contagem.sort_values("Semana_Inicio")
-                    
-                    fig = px.bar(contagem, x="Semana_Label", y="Quantidade", color="Tipo",
-                                 color_discrete_map={"OI": "#fbbf24", "PC": "#22c55e"},
-                                 text="Quantidade", 
+            if tipo_agend == "Todos" and "Tipo" in df_filtrado_agend.columns and not df_filtrado_agend.empty:
+                contagem = df_filtrado_agend.groupby(["Semana_Label", "Semana_Inicio", "Tipo", "Data_Horario"]).size().reset_index(name="Quantidade")
+                contagem = contagem.sort_values("Semana_Inicio")
+                
+                fig = px.bar(contagem, x="Semana_Label", y="Quantidade", color="Tipo",
+                             color_discrete_map={"OI": "#fbbf24", "PC": "#22c55e"},
+                             text="Quantidade", 
+                             hover_data=["Data_Horario"],
+                             title="Agendamentos futuros por semana",
+                             barmode="group")
+                fig.update_traces(textposition="inside")
+                fig.update_layout(xaxis_title="Semana", xaxis_tickangle=-45)
+                st.plotly_chart(fig, use_container_width=True)
+            elif not df_filtrado_agend.empty:
+                contagem = df_filtrado_agend.groupby(["Semana_Label", "Semana_Inicio", "Data_Horario"]).size().reset_index(name="Quantidade")
+                contagem = contagem.sort_values("Semana_Inicio")
+                
+                if not contagem.empty:
+                    fig = px.bar(contagem, x="Semana_Label", y="Quantidade", text="Quantidade",
                                  hover_data=["Data_Horario"],
-                                 title="Agendamentos futuros por semana",
-                                 barmode="group")
+                                 title="Agendamentos futuros por semana")
                     fig.update_traces(textposition="inside")
                     fig.update_layout(xaxis_title="Semana", xaxis_tickangle=-45)
                     st.plotly_chart(fig, use_container_width=True)
-                else:
-                    contagem = df_filtrado_agend.groupby(["Semana_Label", "Semana_Inicio", "Data_Horario"]).size().reset_index(name="Quantidade")
-                    contagem = contagem.sort_values("Semana_Inicio")
-                    
-                    if not contagem.empty:
-                        fig = px.bar(contagem, x="Semana_Label", y="Quantidade", text="Quantidade",
-                                     hover_data=["Data_Horario"],
-                                     title="Agendamentos futuros por semana")
-                        fig.update_traces(textposition="inside")
-                        fig.update_layout(xaxis_title="Semana", xaxis_tickangle=-45)
-                        st.plotly_chart(fig, use_container_width=True)
             
             if not df_filtrado_agend.empty and "Zona" in df_filtrado_agend.columns:
                 cols_zona = ["Nome do Cliente", "Zona", "Bairro", "Cidade", "Data", "Horario", "Tipo",
@@ -414,8 +394,6 @@ with tab4:
                 st.dataframe(df_zona.sort_values("Zona"), use_container_width=True, height=450)
             elif not df_filtrado_agend.empty:
                 st.dataframe(df_filtrado_agend, use_container_width=True, height=450)
-            else:
-                st.info("Nenhum agendamento para as zonas selecionadas.")
 
 with tab5:
     st.subheader("Aniversariantes (próximos 30 dias)")

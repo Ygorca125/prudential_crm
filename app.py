@@ -169,7 +169,6 @@ with tab2:
         if semana_sel != "Todas":
             df_rec = df_rec[df_rec["Semana_Label"] == semana_sel]
         
-        # Gráfico
         recs = []
         for col_qtd in ["Pegou Quantas Recomendações", "Quantas recomendações no PC"]:
             if col_qtd in df_rec.columns:
@@ -192,7 +191,6 @@ with tab2:
             fig.update_layout(xaxis_title="Semana", showlegend=False, xaxis_tickangle=-45)
             st.plotly_chart(fig, use_container_width=True)
         
-        # Tabela de Zona filtrada
         st.subheader("Clientes por Zona (organização logística)")
         if "Zona" in df_rec.columns:
             cols_zona = ["Nome do Cliente", "Zona", "Bairro", "Cidade", "Data Coleta Recomendação", 
@@ -275,24 +273,56 @@ with tab3:
 with tab4:
     st.subheader("Agendamentos")
     
-    tipo_agend = st.radio("Tipo de Agendamento", ["OI", "PC"], horizontal=True)
+    tipo_agend = st.radio("Tipo de Agendamento", ["Todos", "OI", "PC"], horizontal=True)
     
-    if tipo_agend == "OI":
+    hoje = pd.Timestamp.now().normalize()
+    
+    if tipo_agend == "Todos":
+        dfs = []
+        if "Data Agendamento OI" in df_filtrado.columns:
+            df_oi = df_filtrado.dropna(subset=["Data Agendamento OI"]).copy()
+            df_oi["Data"] = pd.to_datetime(df_oi["Data Agendamento OI"], errors="coerce")
+            df_oi["Tipo"] = "OI"
+            dfs.append(df_oi)
+        if "Data agendamento do PC" in df_filtrado.columns:
+            df_pc = df_filtrado.dropna(subset=["Data agendamento do PC"]).copy()
+            df_pc["Data"] = pd.to_datetime(df_pc["Data agendamento do PC"], errors="coerce")
+            df_pc["Tipo"] = "PC"
+            dfs.append(df_pc)
+        
+        if not dfs:
+            st.warning("Nenhuma coluna de agendamento encontrada.")
+        else:
+            df_agend = pd.concat(dfs, ignore_index=True)
+            st.markdown("**Agendamentos de OI + PC**")
+    elif tipo_agend == "OI":
         data_col = "Data Agendamento OI"
-        st.markdown("**Agendamentos de OI**")
+        if data_col not in df_filtrado.columns:
+            st.warning(f"Coluna '{data_col}' não encontrada.")
+            df_agend = pd.DataFrame()
+        else:
+            df_agend = df_filtrado.dropna(subset=[data_col]).copy()
+            df_agend["Data"] = pd.to_datetime(df_agend[data_col], errors="coerce")
+            df_agend["Tipo"] = "OI"
+            st.markdown("**Agendamentos de OI**")
     else:
         data_col = "Data agendamento do PC"
-        st.markdown("**Agendamentos de PC**")
-    
-    if data_col not in df_filtrado.columns:
-        st.warning(f"Coluna '{data_col}' não encontrada na base.")
-    else:
-        df_agend = df_filtrado.dropna(subset=[data_col]).copy()
-        if df_agend.empty:
-            st.info("Nenhum agendamento encontrado.")
+        if data_col not in df_filtrado.columns:
+            st.warning(f"Coluna '{data_col}' não encontrada.")
+            df_agend = pd.DataFrame()
         else:
+            df_agend = df_filtrado.dropna(subset=[data_col]).copy()
             df_agend["Data"] = pd.to_datetime(df_agend[data_col], errors="coerce")
-            df_agend = df_agend.dropna(subset=["Data"])
+            df_agend["Tipo"] = "PC"
+            st.markdown("**Agendamentos de PC**")
+    
+    if 'df_agend' in locals() and not df_agend.empty:
+        df_agend = df_agend.dropna(subset=["Data"])
+        df_agend = df_agend[df_agend["Data"] >= hoje]
+        
+        if df_agend.empty:
+            st.info("Nenhum agendamento futuro encontrado.")
+        else:
             df_agend["Semana_Inicio"] = df_agend["Data"].dt.to_period("W-MON").dt.start_time
             df_agend["Numero_Semana"] = df_agend["Semana_Inicio"].dt.isocalendar().week
             df_agend["Semana_Label"] = df_agend.apply(
@@ -303,22 +333,29 @@ with tab4:
             semanas_df = df_agend[["Semana_Label", "Semana_Inicio"]].drop_duplicates().sort_values("Semana_Inicio", ascending=False)
             semanas = ["Todas"] + semanas_df["Semana_Label"].tolist()
             
-            semana_sel = st.selectbox("Filtrar por semana", semanas, key=f"semana_{tipo_agend}")
+            semana_sel = st.selectbox("Filtrar por semana", semanas, key="semana_agend")
             
-            if semana_sel != "Todas":
-                df_agend = df_agend[df_agend["Semana_Label"] == semana_sel]
+            df_filtrado_agend = df_agend if semana_sel == "Todas" else df_agend[df_agend["Semana_Label"] == semana_sel]
             
-            # Tabela por Zona
-            if "Zona" in df_agend.columns:
-                cols_zona = ["Nome do Cliente", "Zona", "Bairro", "Cidade", data_col, 
+            contagem = df_filtrado_agend.groupby(["Semana_Label", "Semana_Inicio"]).size().reset_index(name="Quantidade")
+            contagem = contagem.sort_values("Semana_Inicio")
+            
+            if not contagem.empty:
+                fig = px.bar(contagem, x="Semana_Label", y="Quantidade", text="Quantidade",
+                             title="Agendamentos futuros por semana")
+                fig.update_traces(textposition="inside")
+                fig.update_layout(xaxis_title="Semana", xaxis_tickangle=-45)
+                st.plotly_chart(fig, use_container_width=True)
+            
+            if "Zona" in df_filtrado_agend.columns:
+                cols_zona = ["Nome do Cliente", "Zona", "Bairro", "Cidade", "Data", "Tipo",
                              "Recomendante", "Profissão", "Status TA"]
-                cols_zona = [c for c in cols_zona if c in df_agend.columns]
-                df_zona = df_agend[cols_zona].copy()
-                if data_col in df_zona.columns:
-                    df_zona[data_col] = pd.to_datetime(df_zona[data_col], errors="coerce").dt.strftime("%d/%m/%Y")
+                cols_zona = [c for c in cols_zona if c in df_filtrado_agend.columns]
+                df_zona = df_filtrado_agend[cols_zona].copy()
+                df_zona["Data"] = df_zona["Data"].dt.strftime("%d/%m/%Y")
                 st.dataframe(df_zona.sort_values("Zona"), use_container_width=True, height=450)
             else:
-                st.dataframe(df_agend, use_container_width=True, height=450)
+                st.dataframe(df_filtrado_agend, use_container_width=True, height=450)
 
 with st.expander("Ver base filtrada completa"):
     st.dataframe(df_filtrado, use_container_width=True)

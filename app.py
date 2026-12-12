@@ -53,8 +53,6 @@ if "Cidade" in df.columns and "Bairro" in df.columns:
 
 with st.sidebar:
     st.header("Filtros")
-    recomendantes = ["Todos"] + sorted(df["Recomendante"].dropna().unique().tolist())
-    recomendante_sel = st.selectbox("Recomendante", recomendantes)
     
     status_ta_opts = ["Todos"] + sorted(df["Status TA"].dropna().unique().tolist())
     status_ta_sel = st.selectbox("Status TA", status_ta_opts)
@@ -64,14 +62,20 @@ with st.sidebar:
         profissao_sel = st.selectbox("Profissão", profissoes)
     else:
         profissao_sel = "Todos"
+    
+    if "Tipo de Mercado" in df.columns:
+        mercados = ["Todos"] + sorted(df["Tipo de Mercado"].dropna().unique().tolist())
+        mercado_sel = st.selectbox("Tipo de Mercado", mercados)
+    else:
+        mercado_sel = "Todos"
 
 df_filtrado = df.copy()
-if recomendante_sel != "Todos":
-    df_filtrado = df_filtrado[df_filtrado["Recomendante"] == recomendante_sel]
 if status_ta_sel != "Todos":
     df_filtrado = df_filtrado[df_filtrado["Status TA"] == status_ta_sel]
 if profissao_sel != "Todos" and "Profissão" in df_filtrado.columns:
     df_filtrado = df_filtrado[df_filtrado["Profissão"] == profissao_sel]
+if mercado_sel != "Todos" and "Tipo de Mercado" in df_filtrado.columns:
+    df_filtrado = df_filtrado[df_filtrado["Tipo de Mercado"] == mercado_sel]
 
 st.success(f"**{len(df_filtrado)}** clientes após filtros")
 

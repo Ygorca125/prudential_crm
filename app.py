@@ -417,12 +417,19 @@ with tab4:
         if "Zona" in df_temp.columns:
             zonas_disponiveis = sorted(df_temp["Zona"].dropna().unique().tolist())
             
+            # Sempre inicia com todas as zonas selecionadas
+            # Ao mudar a semana, re-seleciona todas automaticamente
+            if "zonas_selecionadas" not in st.session_state or st.session_state.get("ultima_semana") != semana_sel:
+                st.session_state.zonas_selecionadas = zonas_disponiveis
+                st.session_state.ultima_semana = semana_sel
+            
             zonas_sel = st.multiselect(
                 "Filtrar por Zona", 
                 zonas_disponiveis, 
-                default=zonas_disponiveis,
+                default=st.session_state.zonas_selecionadas,
                 key="multiselect_zona"
             )
+            st.session_state.zonas_selecionadas = zonas_sel
             
             if zonas_sel:
                 df_filtrado_agend = df_temp[df_temp["Zona"].isin(zonas_sel)]
@@ -506,15 +513,15 @@ with tab4:
                 )
                 st.plotly_chart(fig, use_container_width=True)
         
-        # Tabela com Tipo como primeira coluna + Status PC
+        # Tabela com Data como primeira coluna
         if not df_filtrado_agend.empty:
-            cols_agend = ["Tipo", "Nome do Cliente", "Telefone", "Zona", "Bairro", "Cidade", "Data", "Horario",
+            cols_agend = ["Data", "Tipo", "Nome do Cliente", "Telefone", "Zona", "Bairro", "Cidade", "Horario",
                           "Status PC", "Recomendante", "Profissão"]
             cols_agend = [c for c in cols_agend if c in df_filtrado_agend.columns]
             df_zona = df_filtrado_agend[cols_agend].copy()
             if "Data" in df_zona.columns:
                 df_zona["Data"] = df_zona["Data"].dt.strftime("%d/%m/%Y")
-            st.dataframe(df_zona.sort_values(["Tipo", "Data"]), use_container_width=True, height=450)
+            st.dataframe(df_zona.sort_values(["Data", "Tipo"]), use_container_width=True, height=450)
         else:
             st.info("Nenhum agendamento para as zonas selecionadas.")
 

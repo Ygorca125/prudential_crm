@@ -449,7 +449,7 @@ with tab4:
         else:
             df_filtrado_agend = df_temp
         
-        # Gráfico por dia da semana (cada cliente separado no hover)
+        # Gráfico por dia da semana (cada cliente separado + nome fixo + borda de separação)
         if not df_filtrado_agend.empty:
             if semana_sel != "Todas":
                 inicio = data_semana
@@ -463,7 +463,7 @@ with tab4:
             dias_df["Dia_Label"] = dias_df["Dia_Semana"]
             
             if tipo_agend == "Todos" and "Tipo" in df_filtrado_agend.columns:
-                # Cada linha = 1 cliente (não junta mais)
+                # Cada linha = 1 cliente
                 contagem = df_filtrado_agend[["Dia_Label", "Tipo", "Nome do Cliente", "Bairro", "Zona"]].copy()
                 contagem["Quantidade"] = 1
                 
@@ -482,13 +482,18 @@ with tab4:
                     y="Quantidade", 
                     color="Tipo",
                     color_discrete_map={"OI": "#fbbf24", "PC": "#22c55e", "Sem": "#e5e7eb"},
+                    text="Nome do Cliente",
                     title="Agendamentos por dia",
                     barmode="stack",
-                    custom_data=["Nome do Cliente", "Bairro", "Zona"]
+                    custom_data=["Bairro", "Zona"]
                 )
                 
+                # Borda branca para separar visualmente os segmentos da mesma cor + nome fixo
                 fig.update_traces(
-                    hovertemplate="<b>%{x}</b><br>Tipo: %{fullData.name}<br>Nome: %{customdata[0]}<br>Bairro: %{customdata[1]}<br>Zona: %{customdata[2]}<extra></extra>"
+                    textposition="inside",
+                    textfont=dict(size=11, color="white"),
+                    marker_line=dict(width=3, color="white"),
+                    hovertemplate="<b>%{x}</b><br>Tipo: %{fullData.name}<br>Nome: %{text}<br>Bairro: %{customdata[0]}<br>Zona: %{customdata[1]}<extra></extra>"
                 )
                 
                 for _, row in totais.iterrows():

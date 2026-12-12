@@ -420,24 +420,22 @@ with tab4:
             # Reset automático ao mudar a semana
             if "ultima_semana_agend" not in st.session_state or st.session_state.ultima_semana_agend != semana_sel:
                 st.session_state.ultima_semana_agend = semana_sel
+                st.session_state["selecionar_todas_zonas"] = True
                 for zona in zonas_disponiveis:
                     st.session_state[f"zona_{zona}"] = True
-                st.session_state["selecionar_todas_zonas"] = True
             
             st.markdown("**Filtrar por Zona**")
             
-            # Checkbox "Selecionar todas"
-            selecionar_todas = st.checkbox("Selecionar todas", value=True, key="selecionar_todas_zonas")
+            selecionar_todas = st.checkbox("Selecionar todas", value=st.session_state.get("selecionar_todas_zonas", True), key="selecionar_todas_zonas")
             
             zonas_selecionadas = []
-            cols_zonas = st.columns(len(zonas_disponiveis) if zonas_disponiveis else 1)
+            cols_zonas = st.columns(max(len(zonas_disponiveis), 1))
             
             for i, zona in enumerate(zonas_disponiveis):
                 with cols_zonas[i]:
-                    if selecionar_todas:
-                        checked = st.checkbox(zona, value=True, key=f"zona_{zona}", disabled=False)
-                    else:
-                        checked = st.checkbox(zona, key=f"zona_{zona}")
+                    # Se "Selecionar todas" estiver marcado, força o valor True
+                    valor_padrao = True if selecionar_todas else st.session_state.get(f"zona_{zona}", True)
+                    checked = st.checkbox(zona, value=valor_padrao, key=f"zona_{zona}")
                     if checked:
                         zonas_selecionadas.append(zona)
             
@@ -462,7 +460,14 @@ with tab4:
             dias_df["Dia_Label"] = dias_df["Dia_Semana"]
             
             if tipo_agend == "Todos" and "Tipo" in df_filtrado_agend.columns:
-                contagem = df_filtrado_agend.groupby(["Dia_Label", "Tipo", "Nome do Cliente", "Zona"]).size().reset_index(name="Quantidade")
+                # Prepara dados para hover limpo
+                contagem = df_filtrado_agend.groupby(["Dia_Label", "Tipo"]).agg(
+                    Quantidade=("Nome do Cliente", "size"),
+                    Clientes=("Nome do Cliente", lambda x: "<br>".join(x.astype(str))),
+                    Bairros=("Bairro", lambda x: "<br>".join(x.astype(str))),
+                    Zonas=("Zona", lambda x: "<br>".join(x.astype(str)))
+                ).reset_index()
+                
                 contagem = contagem.merge(dias_df[["Dia_Label"]].drop_duplicates(), on="Dia_Label", how="right")
                 contagem["Quantidade"] = contagem["Quantidade"].fillna(0)
                 contagem["Tipo"] = contagem["Tipo"].fillna("Sem")
@@ -479,9 +484,13 @@ with tab4:
                     text="Quantidade",
                     title="Agendamentos por dia",
                     barmode="stack",
-                    hover_data=["Nome do Cliente", "Zona"]
+                    custom_data=["Clientes", "Bairros", "Zonas"]
                 )
-                fig.update_traces(textposition="inside")
+                
+                fig.update_traces(
+                    textposition="inside",
+                    hovertemplate="<b>%{x}</b><br>Tipo: %{fullData.name}<br>Nome: %{customdata[0]}<br>Bairro: %{customdata[1]}<br>Zona: %{customdata[2]}<extra></extra>"
+                )
                 
                 for _, row in totais.iterrows():
                     if row["Total"] > 1:

@@ -4,6 +4,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import numpy as np
 from datetime import datetime, timedelta
+from collections import defaultdict
 
 # ====================== CONFIGURAÇÃO DA PÁGINA ======================
 st.set_page_config(
@@ -154,7 +155,7 @@ fig.update_layout(
 st.plotly_chart(fig, use_container_width=True)
 
 # Abas
-tab1, tab2, tab3, tab4, tab5 = st.tabs(["Delays", "Recomendações", "Vendas", "Agendamentos", "CS"])
+tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["Delays", "Recomendações", "Vendas", "Agendamentos", "CS", "Histórico Recomendações"])
 
 with tab1:
     tipo = st.radio("Tipo de Delay", ["OI", "PC"], horizontal=True)
@@ -623,6 +624,91 @@ with tab5:
                 cols = ["Nome do Cliente", "Telefone", "Data Aniversário", "Profissão", "Recomendante"]
                 cols = [c for c in cols if c in df_aniv.columns]
                 st.dataframe(df_aniv[cols], use_container_width=True, height=400)
+
+with tab6:
+    st.subheader("Histórico de Recomendações")
+    st.caption("Árvore genealógica de indicações — clique para expandir e ver o poder de cada recomendante")
+
+    if "Recomendante" not in df_filtrado.columns or "Nome do Cliente" not in df_filtrado.columns:
+        st.warning("Colunas necessárias (Recomendante e Nome do Cliente) não encontradas.")
+    else:
+        recs_df = df_filtrado.dropna(subset=["Recomendante", "Nome do Cliente"]).copy()
+        
+        if "Data Coleta Recomendação" in recs_df.columns:
+            recs_df["Data_Coleta"] = pd.to_datetime(recs_df["Data Coleta Recomendação"], errors="coerce")
+        else:
+            recs_df["Data_Coleta"] = pd.NaT
+        
+        # Monta dicionário: recomendante -> lista de pessoas recomendadas
+        recs_por_pessoa = defaultdict(list)
+        for _, row in recs_df.iterrows():
+            recs_por_pessoa[str(row["Recomendante"]).strip()].append({
+                "nome": str(row["Nome do Cliente"]).strip(),
+                "data": row["Data_Coleta"]
+            })
+        
+        def contar_descendentes(nome, visited=None):
+            if visited is None:
+                visited = set()
+            if nome in visited:
+                return 0
+            visited.add(nome)
+            total = 0
+            for rec in recs_por_pessoa.get(nome, []):
+                total += 1 + contar_descendentes(rec["nome"], visited)
+            return total
+        
+        def mostrar_arvore(nome, nivel=0):
+            recomendados = recs_por_pessoa.get(nome, [])
+            diretos = len(recomendados)
+            total = contar_descendentes(nome)
+            
+            label = f"**{nome}** — recomendou **{diretos}** pessoa(s)"
+            if total > diretos:
+                label += f" (total gerado: **{total}**)"
+            
+            with st.expander(label, expanded=False):
+                if not recomendados:
+                    st.write("Não recomendou ninguém.")
+                    return
+                
+                # Ordena por data (mais antigas primeiro)
+                recomendados_sorted = sorted(
+                    recomendados, 
+                    key=lambda x: x["data"] if pd.notna(x["data"]) else pd.Timestamp.max
+                )
+                
+                for rec in recomendados_sorted:
+                    data_str = rec["data"].strftime("%d/%m/%Y") if pd.notna(rec["data"]) else "—"
+                    tem_filhos = rec["nome"] in recs_por_pessoa and len(recs_por_pessoa[rec["nome"]]) > 0
+                    
+                    col1, col2 = st.columns([3, 1])
+                    with col1:
+                        st.write(f"• **{rec['nome']}**")
+                    with col2:
+                        st.caption(f"Coletado em {data_str}")
+                    
+                    if tem_filhos:
+                        mostrar_arvore(rec["nome"], nivel + 1)
+                    else:
+                        st.caption(" → Não recomendou ninguém ainda")
+        
+        # Lista os recomendantes ordenados pelo total gerado (maior poder primeiro)
+        recomendantes = list(recs_por_pessoa.keys())
+        recomendantes_com_total = []
+        for rec in recomendantes:
+            total = contar_descendentes(rec)
+            diretos = len(recs_por_pessoa[rec])
+            recomendantes_com_total.append((rec, diretos, total))
+        
+        recomendantes_com_total.sort(key=lambda x: x[2], reverse=True)
+        
+        if not recomendantes_com_total:
+            st.info("Nenhuma recomendação encontrada na base.")
+        else:
+            st.markdown(f"**{len(recomendantes_com_total)}** recomendantes encontrados")
+            for nome, diretos, total in recomendantes_com_total:
+                mostrar_arvore(nome)
 
 with st.expander("Ver base filtrada completa"):
     st.dataframe(df_filtrado, use_container_width=True)

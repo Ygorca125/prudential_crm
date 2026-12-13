@@ -36,25 +36,6 @@ st.markdown("""
     div[data-testid="stHorizontalBlock"] {
         gap: 1rem;
     }
-    /* Estilo extra para a árvore de recomendações */
-    .recomendante-node {
-        background-color: white;
-        border-radius: 12px;
-        padding: 12px;
-        border: 1px solid #e2e8f0;
-        text-align: center;
-        margin-bottom: 8px;
-    }
-    .recomendante-nome {
-        font-weight: 600;
-        font-size: 1.05rem;
-        color: #1e293b;
-    }
-    .recomendante-totais {
-        font-size: 0.85rem;
-        color: #64748b;
-        margin-top: 4px;
-    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -415,6 +396,7 @@ with tab4:
         df_agend = df_agend.dropna(subset=["Data"])
         df_agend = df_agend[df_agend["Data"] >= hoje]
         
+        # Força a semana a sempre começar na segunda-feira
         df_agend["Semana_Inicio"] = df_agend["Data"] - pd.to_timedelta(df_agend["Data"].dt.dayofweek, unit="D")
         dias_pt = {0: "Segunda", 1: "Terça", 2: "Quarta", 3: "Quinta", 4: "Sexta", 5: "Sábado", 6: "Domingo"}
         df_agend["Dia_Semana"] = df_agend["Data"].dt.dayofweek.map(dias_pt)
@@ -465,6 +447,7 @@ with tab4:
         else:
             df_filtrado_agend = df_temp
         
+        # Gráfico por dia da semana (sempre começa na segunda)
         if not df_filtrado_agend.empty:
             if semana_sel != "Todas":
                 inicio = data_semana
@@ -644,7 +627,7 @@ with tab5:
 
 with tab6:
     st.subheader("Histórico de Recomendações")
-    st.caption("Clique no nome para expandir a árvore de indicações (estilo genealógico horizontal)")
+    st.caption("Árvore genealógica de indicações — clique para expandir e ver o poder de cada recomendante")
 
     if "Recomendante" not in df_filtrado.columns or "Nome do Cliente" not in df_filtrado.columns:
         st.warning("Colunas necessárias (Recomendante e Nome do Cliente) não encontradas.")
@@ -656,6 +639,7 @@ with tab6:
         else:
             recs_df["Data_Coleta"] = pd.NaT
         
+        # Monta dicionário: recomendante -> lista de pessoas recomendadas
         recs_por_pessoa = defaultdict(list)
         for _, row in recs_df.iterrows():
             recs_por_pessoa[str(row["Recomendante"]).strip()].append({
@@ -679,45 +663,37 @@ with tab6:
             diretos = len(recomendados)
             total = contar_descendentes(nome)
             
-            # Layout horizontal com colunas
-            col_nome, col_info = st.columns([2, 3])
+            label = f"**{nome}** — recomendou **{diretos}** pessoa(s)"
+            if total > diretos:
+                label += f" (total gerado: **{total}**)"
             
-            with col_nome:
-                st.markdown(f"""
-                <div class="recomendante-node">
-                    <div class="recomendante-nome">{nome}</div>
-                    <div class="recomendante-totais">Diretos: {diretos} &nbsp;|&nbsp; Total gerado: {total}</div>
-                </div>
-                """, unsafe_allow_html=True)
-            
-            with col_info:
-                if recomendados:
-                    with st.expander("Expandir indicações →", expanded=False):
-                        # Ordena por data
-                        recomendados_sorted = sorted(
-                            recomendados, 
-                            key=lambda x: x["data"] if pd.notna(x["data"]) else pd.Timestamp.max
-                        )
-                        
-                        # Mostra filhos em colunas (horizontal)
-                        n_cols = min(len(recomendados_sorted), 3)
-                        child_cols = st.columns(n_cols)
-                        
-                        for i, rec in enumerate(recomendados_sorted):
-                            with child_cols[i % n_cols]:
-                                data_str = rec["data"].strftime("%d/%m/%Y") if pd.notna(rec["data"]) else "—"
-                                st.markdown(f"**{rec['nome']}**")
-                                st.caption(f"Coletado: {data_str}")
-                                
-                                # Recursão se tiver filhos
-                                if rec["nome"] in recs_por_pessoa and len(recs_por_pessoa[rec["nome"]]) > 0:
-                                    mostrar_arvore(rec["nome"], nivel + 1)
-                                else:
-                                    st.caption("→ Sem indicações")
-                else:
-                    st.caption("Sem indicações")
+            with st.expander(label, expanded=False):
+                if not recomendados:
+                    st.write("Não recomendou ninguém.")
+                    return
+                
+                # Ordena por data (mais antigas primeiro)
+                recomendados_sorted = sorted(
+                    recomendados, 
+                    key=lambda x: x["data"] if pd.notna(x["data"]) else pd.Timestamp.max
+                )
+                
+                for rec in recomendados_sorted:
+                    data_str = rec["data"].strftime("%d/%m/%Y") if pd.notna(rec["data"]) else "—"
+                    tem_filhos = rec["nome"] in recs_por_pessoa and len(recs_por_pessoa[rec["nome"]]) > 0
+                    
+                    col1, col2 = st.columns([3, 1])
+                    with col1:
+                        st.write(f"• **{rec['nome']}**")
+                    with col2:
+                        st.caption(f"Coletado em {data_str}")
+                    
+                    if tem_filhos:
+                        mostrar_arvore(rec["nome"], nivel + 1)
+                    else:
+                        st.caption(" → Não recomendou ninguém ainda")
         
-        # Lista os recomendantes ordenados pelo total gerado
+        # Lista os recomendantes ordenados pelo total gerado (maior poder primeiro)
         recomendantes = list(recs_por_pessoa.keys())
         recomendantes_com_total = []
         for rec in recomendantes:
@@ -731,10 +707,8 @@ with tab6:
             st.info("Nenhuma recomendação encontrada na base.")
         else:
             st.markdown(f"**{len(recomendantes_com_total)}** recomendantes encontrados")
-            st.divider()
             for nome, diretos, total in recomendantes_com_total:
                 mostrar_arvore(nome)
-                st.markdown("---")
 
 with st.expander("Ver base filtrada completa"):
     st.dataframe(df_filtrado, use_container_width=True)

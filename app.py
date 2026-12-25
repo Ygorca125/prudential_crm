@@ -81,30 +81,41 @@ st.subheader("Funil de Conversão")
 total = len(df_filtrado)
 falou = (df_filtrado["Falou com cliente no TA?"].astype(str).str.strip().str.lower() == "sim").sum()
 
+# Agendamento OI: Status TA = Realizado E tem data em Data Agendamento OI
+if "Status TA" in df_filtrado.columns and "Data Agendamento OI" in df_filtrado.columns:
+    agendamento_oi = (
+        (df_filtrado["Status TA"].astype(str).str.strip().str.lower() == "realizado") &
+        df_filtrado["Data Agendamento OI"].notna()
+    ).sum()
+else:
+    agendamento_oi = 0
+
+# OI Realizado: Status OI = Realizado
 if "Status OI" in df_filtrado.columns:
     oi_realizado = (df_filtrado["Status OI"].astype(str).str.strip().str.lower() == "realizado").sum()
 else:
-    oi_realizado = df_filtrado["Data Agendamento OI"].notna().sum() if "Data Agendamento OI" in df_filtrado.columns else 0
+    oi_realizado = 0
 
 pc_agend = df_filtrado["Data agendamento do PC"].notna().sum() if "Data agendamento do PC" in df_filtrado.columns else 0
 vendas = vendas_mask.sum()
 
-k1, k2, k3, k4, k5 = st.columns(5)
+k1, k2, k3, k4, k5, k6 = st.columns(6)
 k1.metric("Total", total)
 k2.metric("Falou TA", falou)
-k3.metric("OI Realizado", oi_realizado)
-k4.metric("PC Agendado", pc_agend)
-k5.metric("Vendas", vendas)
+k3.metric("Agendamento OI", agendamento_oi)
+k4.metric("OI Realizado", oi_realizado)
+k5.metric("PC Agendado", pc_agend)
+k6.metric("Vendas", vendas)
 
 fig = go.Figure(go.Funnel(
-    y=["Total", "Falou no TA", "OI Realizado", "PC Agendado", "Venda"],
-    x=[total, falou, oi_realizado, pc_agend, vendas],
+    y=["Total", "Falou no TA", "Agendamento OI", "OI Realizado", "PC Agendado", "Venda"],
+    x=[total, falou, agendamento_oi, oi_realizado, pc_agend, vendas],
     textinfo="value+percent initial",
-    marker=dict(color=["#1e40af", "#2563eb", "#3b82f6", "#60a5fa", "#93c5fd"]),
+    marker=dict(color=["#1e40af", "#2563eb", "#3b82f6", "#60a5fa", "#93c5fd", "#bfdbfe"]),
     orientation="h"
 ))
 fig.update_layout(
-    height=280,
+    height=320,
     margin=dict(l=20, r=20, t=30, b=20),
     paper_bgcolor="rgba(0,0,0,0)",
     plot_bgcolor="rgba(0,0,0,0)"
@@ -133,11 +144,9 @@ with tab_rec:
                 axis=1
             )
 
-            # Filtro apenas com opções fixas
             opcoes_semana = ["Últimas 4 semanas", "Últimas 8 semanas", "Últimas 12 semanas"]
             semana_sel = st.selectbox("Filtrar por período", opcoes_semana, key="sem_rec")
 
-            # Determina a data de corte
             hoje = pd.Timestamp.now().normalize()
             if semana_sel == "Últimas 4 semanas":
                 corte = hoje - timedelta(weeks=4)
@@ -247,24 +256,25 @@ with tab_conv:
     st.divider()
     st.markdown("#### Resumo do Funil")
 
-    # Percentuais
+    # Percentuais (nova ordem)
     pcts = [
         100.0,
         (falou / total * 100) if total else 0,
+        (agendamento_oi / total * 100) if total else 0,
         (oi_realizado / total * 100) if total else 0,
         (pc_agend / total * 100) if total else 0,
         (vendas / total * 100) if total else 0
     ]
 
-    # Perda por fase (diferença em relação à fase anterior)
-    perdas = ["—"]  # Total não tem perda
+    # Perda por fase
+    perdas = ["—"]
     for i in range(1, len(pcts)):
         perda = pcts[i-1] - pcts[i]
         perdas.append(f"{perda:.1f}%")
 
     dados = {
-        "Etapa": ["Total", "Falou no TA", "OI Realizado", "PC Agendado", "Venda"],
-        "Quantidade": [total, falou, oi_realizado, pc_agend, vendas],
+        "Etapa": ["Total", "Falou no TA", "Agendamento OI", "OI Realizado", "PC Agendado", "Venda"],
+        "Quantidade": [total, falou, agendamento_oi, oi_realizado, pc_agend, vendas],
         "% do Total": [f"{p:.1f}%" for p in pcts],
         "Perda Por Fase": perdas
     }

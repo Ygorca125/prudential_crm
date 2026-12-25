@@ -238,7 +238,7 @@ with tab_conv:
 
     col1, col2, col3 = st.columns(3)
     col1.metric("Taxa de Conversão (Venda / Total)", f"{taxa:.1f}%")
-    col2.metric("Ligações necessárias para 1 venda", f"{ligacoes_por_venda:.1f}")
+    col2.metric("Recomendações necessárias para 1 venda", f"{ligacoes_por_venda:.1f}")
     col3.metric("OI Necessário para 1 venda", f"{oi_por_venda:.1f}",
                 help="OI Realizado / Venda")
 

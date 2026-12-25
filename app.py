@@ -655,19 +655,19 @@ with tab6:
             if nome in visited:
                 return 0
             visited.add(nome)
-            total = 0
+            total_desc = 0
             for rec in recs_por_pessoa.get(nome, []):
-                total += 1 + contar_descendentes(rec["nome"], visited)
-            return total
+                total_desc += 1 + contar_descendentes(rec["nome"], visited)
+            return total_desc
         
         def mostrar_arvore(nome, nivel=0):
             recomendados = recs_por_pessoa.get(nome, [])
             diretos = len(recomendados)
-            total = contar_descendentes(nome)
+            total_gerado = contar_descendentes(nome)
             
             label = f"**{nome}** — recomendou **{diretos}** pessoa(s)"
-            if total > diretos:
-                label += f" (total gerado: **{total}**)"
+            if total_gerado > diretos:
+                label += f" (total gerado: **{total_gerado}**)"
             
             with st.expander(label, expanded=False):
                 if not recomendados:
@@ -699,9 +699,9 @@ with tab6:
         recomendantes = list(recs_por_pessoa.keys())
         recomendantes_com_total = []
         for rec in recomendantes:
-            total = contar_descendentes(rec)
+            total_gerado = contar_descendentes(rec)
             diretos = len(recs_por_pessoa[rec])
-            recomendantes_com_total.append((rec, diretos, total))
+            recomendantes_com_total.append((rec, diretos, total_gerado))
         
         recomendantes_com_total.sort(key=lambda x: x[2], reverse=True)
         
@@ -709,16 +709,23 @@ with tab6:
             st.info("Nenhuma recomendação encontrada na base.")
         else:
             st.markdown(f"**{len(recomendantes_com_total)}** recomendantes encontrados")
-            for nome, diretos, total in recomendantes_com_total:
+            for nome, diretos, total_gerado in recomendantes_com_total:
                 mostrar_arvore(nome)
 
 with tab7:
     st.subheader("Conversões")
     st.caption("Métricas principais de conversão do funil (Total → Venda)")
 
+    # Recalcula aqui para garantir que não houve sobrescrita de variáveis
+    total_ligacoes = len(df_filtrado)
+    total_vendas = (df_filtrado["Vendeu apolice? "] == "sim").sum()
+    falou_ta = (df_filtrado["Falou com cliente no TA?"] == "Sim").sum()
+    oi_realizado = df_filtrado["Data OI Realizado"].notna().sum()
+    pc_realizado = df_filtrado["Data realização do PC"].notna().sum()
+
     # Cálculos solicitados
-    taxa_conversao_venda = (vendas / total * 100) if total > 0 else 0
-    ligacoes_por_venda = (total / vendas) if vendas > 0 else 0
+    taxa_conversao_venda = (total_vendas / total_ligacoes * 100) if total_ligacoes > 0 else 0
+    ligacoes_por_venda = (total_ligacoes / total_vendas) if total_vendas > 0 else 0
 
     # Cards principais
     col1, col2 = st.columns(2)
@@ -744,13 +751,13 @@ with tab7:
     
     dados_conversao = {
         "Etapa": ["Total (Ligações)", "Falou no TA", "OI Realizado", "PC Realizado", "Venda"],
-        "Quantidade": [total, falou, oi_real, pc_real, vendas],
+        "Quantidade": [total_ligacoes, falou_ta, oi_realizado, pc_realizado, total_vendas],
         "% do Total": [
             "100%",
-            f"{(falou / total * 100):.1f}%" if total > 0 else "—",
-            f"{(oi_real / total * 100):.1f}%" if total > 0 else "—",
-            f"{(pc_real / total * 100):.1f}%" if total > 0 else "—",
-            f"{(vendas / total * 100):.1f}%" if total > 0 else "—"
+            f"{(falou_ta / total_ligacoes * 100):.1f}%" if total_ligacoes > 0 else "—",
+            f"{(oi_realizado / total_ligacoes * 100):.1f}%" if total_ligacoes > 0 else "—",
+            f"{(pc_realizado / total_ligacoes * 100):.1f}%" if total_ligacoes > 0 else "—",
+            f"{(total_vendas / total_ligacoes * 100):.1f}%" if total_ligacoes > 0 else "—"
         ]
     }
     

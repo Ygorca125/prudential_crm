@@ -155,7 +155,9 @@ fig.update_layout(
 st.plotly_chart(fig, use_container_width=True)
 
 # Abas
-tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["Delays", "Recomendações", "Vendas", "Agendamentos", "CS", "Histórico Recomendações"])
+tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
+    "Delays", "Recomendações", "Vendas", "Agendamentos", "CS", "Histórico Recomendações", "Conversões"
+])
 
 with tab1:
     tipo = st.radio("Tipo de Delay", ["OI", "PC"], horizontal=True)
@@ -709,6 +711,51 @@ with tab6:
             st.markdown(f"**{len(recomendantes_com_total)}** recomendantes encontrados")
             for nome, diretos, total in recomendantes_com_total:
                 mostrar_arvore(nome)
+
+with tab7:
+    st.subheader("Conversões")
+    st.caption("Métricas principais de conversão do funil (Total → Venda)")
+
+    # Cálculos solicitados
+    taxa_conversao_venda = (vendas / total * 100) if total > 0 else 0
+    ligacoes_por_venda = (total / vendas) if vendas > 0 else 0
+
+    # Cards principais
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        st.metric(
+            label="Taxa de Conversão (Venda / Total)",
+            value=f"{taxa_conversao_venda:.1f}%",
+            help="De quantas pessoas que você liga, você de fato converte em venda."
+        )
+    
+    with col2:
+        st.metric(
+            label="Ligações necessárias para 1 venda",
+            value=f"{ligacoes_por_venda:.1f}",
+            help="Para fechar 1 venda, você precisa ligar para quantas pessoas em média."
+        )
+
+    st.divider()
+
+    # Tabela resumo
+    st.markdown("#### Resumo do Funil")
+    
+    dados_conversao = {
+        "Etapa": ["Total (Ligações)", "Falou no TA", "OI Realizado", "PC Realizado", "Venda"],
+        "Quantidade": [total, falou, oi_real, pc_real, vendas],
+        "% do Total": [
+            "100%",
+            f"{(falou / total * 100):.1f}%" if total > 0 else "—",
+            f"{(oi_real / total * 100):.1f}%" if total > 0 else "—",
+            f"{(pc_real / total * 100):.1f}%" if total > 0 else "—",
+            f"{(vendas / total * 100):.1f}%" if total > 0 else "—"
+        ]
+    }
+    
+    df_conv = pd.DataFrame(dados_conversao)
+    st.dataframe(df_conv, use_container_width=True, hide_index=True)
 
 with st.expander("Ver base filtrada completa"):
     st.dataframe(df_filtrado, use_container_width=True)

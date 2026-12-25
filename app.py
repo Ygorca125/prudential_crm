@@ -81,7 +81,6 @@ st.subheader("Funil de Conversão")
 total = len(df_filtrado)
 falou = (df_filtrado["Falou com cliente no TA?"].astype(str).str.strip().str.lower() == "sim").sum()
 
-# Agendamento OI: Status TA = Realizado E tem data em Data Agendamento OI
 if "Status TA" in df_filtrado.columns and "Data Agendamento OI" in df_filtrado.columns:
     agendamento_oi = (
         (df_filtrado["Status TA"].astype(str).str.strip().str.lower() == "realizado") &
@@ -90,7 +89,6 @@ if "Status TA" in df_filtrado.columns and "Data Agendamento OI" in df_filtrado.c
 else:
     agendamento_oi = 0
 
-# OI Realizado: Status OI = Realizado
 if "Status OI" in df_filtrado.columns:
     oi_realizado = (df_filtrado["Status OI"].astype(str).str.strip().str.lower() == "realizado").sum()
 else:
@@ -122,9 +120,50 @@ fig.update_layout(
 )
 st.plotly_chart(fig, use_container_width=True)
 
+# ====================== GRÁFICO DE VENDAS ACUMULADAS (ABAIXO DO FUNIL) ======================
+st.subheader("Vendas Acumuladas")
+
+if "Data venda" in vendas_df.columns and not vendas_df.empty:
+    vendas_evol = vendas_df.copy()
+    vendas_evol["Data"] = pd.to_datetime(vendas_evol["Data venda"], errors="coerce", dayfirst=True)
+    vendas_evol = vendas_evol.dropna(subset=["Data"])
+    
+    if not vendas_evol.empty:
+        vendas_evol["Semana_Inicio"] = vendas_evol["Data"].dt.to_period("W-MON").dt.start_time
+        vendas_evol["Semana"] = vendas_evol["Semana_Inicio"].dt.strftime("%d/%m/%Y")
+        
+        vendas_sem = vendas_evol.groupby(["Semana", "Semana_Inicio"]).size().reset_index(name="Vendas")
+        vendas_sem = vendas_sem.sort_values("Semana_Inicio")
+        vendas_sem["Acumulado"] = vendas_sem["Vendas"].cumsum()
+        
+        fig_acum = go.Figure()
+        fig_acum.add_trace(go.Scatter(
+            x=vendas_sem["Semana"], y=vendas_sem["Acumulado"],
+            mode="lines+markers", line=dict(color="#2563eb", width=3)
+        ))
+        if len(vendas_sem) > 0:
+            ultimo = vendas_sem.iloc[-1]
+            fig_acum.add_annotation(
+                x=ultimo["Semana"], y=ultimo["Acumulado"],
+                text=f"<b>{int(ultimo['Acumulado'])}</b>",
+                showarrow=True, arrowhead=2, ax=40, ay=-30
+            )
+        fig_acum.update_layout(
+            title="Vendas acumuladas (Data venda)",
+            height=400,
+            xaxis_title="Semana (início na segunda)",
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)"
+        )
+        st.plotly_chart(fig_acum, use_container_width=True)
+    else:
+        st.info("Nenhuma data de venda válida encontrada.")
+else:
+    st.info("Coluna 'Data venda' não encontrada ou sem vendas.")
+
 # ====================== ABAS ======================
-tab_rec, tab_vendas, tab_conv, tab_base, tab_pend = st.tabs([
-    "Recomendações", "Vendas", "Conversões", "Clientes Base", "Pendentes"
+tab_rec, tab_conv, tab_base, tab_pend = st.tabs([
+    "Recomendações", "Conversões", "Clientes Base", "Pendentes"
 ])
 
 # ---------- ABA RECOMENDAÇÕES ----------
@@ -168,13 +207,13 @@ with tab_rec:
                 rec_df = pd.concat(recs, ignore_index=True)
                 semanal = rec_df.groupby(["Semana_Label", "Semana_Inicio"])["Qtd"].sum().reset_index()
                 semanal = semanal.sort_values("Semana_Inicio")
-                semanal["Cor"] = semanal["Qtd"].apply(lambda x: "#22c55e" if x >= 100 else "#3b82f6")
+                semanal["Cor"] = semanal["Qtd"].apply(lambda x: "#22c55e" if x >= 80 else "#3b82f6")
 
                 fig = px.bar(semanal, x="Semana_Label", y="Qtd", text="Qtd",
                              title="Recomendações por semana",
                              color="Cor", color_discrete_map="identity")
                 fig.update_traces(textposition="inside")
-                fig.add_hline(y=100, line_dash="dash", line_color="red", annotation_text="Meta 75")
+                fig.add_hline(y=80, line_dash="dash", line_color="red", annotation_text="Meta 80")
                 fig.update_layout(showlegend=False, height=480, xaxis_tickangle=-45,
                                   paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
                 st.plotly_chart(fig, use_container_width=True)
@@ -184,56 +223,6 @@ with tab_rec:
             st.info("Nenhum dado de recomendação disponível.")
     else:
         st.info("Coluna de data de recomendação não encontrada.")
-
-# ---------- ABA VENDAS ----------
-with tab_vendas:
-    st.subheader("Vendas")
-    
-    if "Data venda" in vendas_df.columns and not vendas_df.empty:
-        vendas_evol = vendas_df.copy()
-        vendas_evol["Data"] = pd.to_datetime(vendas_evol["Data venda"], errors="coerce", dayfirst=True)
-        vendas_evol = vendas_evol.dropna(subset=["Data"])
-        
-        if not vendas_evol.empty:
-            vendas_evol["Semana_Inicio"] = vendas_evol["Data"].dt.to_period("W-MON").dt.start_time
-            vendas_evol["Semana"] = vendas_evol["Semana_Inicio"].dt.strftime("%d/%m/%Y")
-            
-            vendas_sem = vendas_evol.groupby(["Semana", "Semana_Inicio"]).size().reset_index(name="Vendas")
-            vendas_sem = vendas_sem.sort_values("Semana_Inicio")
-            vendas_sem["Acumulado"] = vendas_sem["Vendas"].cumsum()
-            
-            fig_acum = go.Figure()
-            fig_acum.add_trace(go.Scatter(
-                x=vendas_sem["Semana"], y=vendas_sem["Acumulado"],
-                mode="lines+markers", line=dict(color="#2563eb", width=3)
-            ))
-            if len(vendas_sem) > 0:
-                ultimo = vendas_sem.iloc[-1]
-                fig_acum.add_annotation(
-                    x=ultimo["Semana"], y=ultimo["Acumulado"],
-                    text=f"<b>{int(ultimo['Acumulado'])}</b>",
-                    showarrow=True, arrowhead=2, ax=40, ay=-30
-                )
-            fig_acum.update_layout(
-                title="Vendas acumuladas (Data venda)",
-                height=400,
-                xaxis_title="Semana (início na segunda)",
-                paper_bgcolor="rgba(0,0,0,0)",
-                plot_bgcolor="rgba(0,0,0,0)"
-            )
-            st.plotly_chart(fig_acum, use_container_width=True)
-        else:
-            st.info("Nenhuma data de venda válida encontrada.")
-    else:
-        st.info("Coluna 'Data venda' não encontrada ou sem vendas.")
-
-    st.metric("Total de Vendas", len(vendas_df))
-
-    if not vendas_df.empty:
-        cols_venda = ["Nome do Cliente", "Telefone", "Cidade", "Profissão", "Recomendante",
-                      "Data venda", "Status TA", "Status OI", "Status PC", "Motivo da não venda", "Observação Geral"]
-        cols_venda = [c for c in cols_venda if c in vendas_df.columns]
-        st.dataframe(vendas_df[cols_venda], use_container_width=True, height=400)
 
 # ---------- ABA CONVERSÕES ----------
 with tab_conv:
@@ -256,7 +245,6 @@ with tab_conv:
     st.divider()
     st.markdown("#### Resumo do Funil")
 
-    # Percentuais (nova ordem)
     pcts = [
         100.0,
         (falou / total * 100) if total else 0,
@@ -266,7 +254,6 @@ with tab_conv:
         (vendas / total * 100) if total else 0
     ]
 
-    # Perda por fase
     perdas = ["—"]
     for i in range(1, len(pcts)):
         perda = pcts[i-1] - pcts[i]
@@ -288,6 +275,9 @@ with tab_base:
     if df_clientes.empty:
         st.info("Nenhum dado encontrado na aba Base Clientes.")
     else:
+        # Quantidade de clientes
+        st.metric("Total de Clientes", len(df_clientes))
+
         col_m1, col_m2, col_m3 = st.columns(3)
         if "PA" in df_clientes.columns:
             pa_medio = pd.to_numeric(df_clientes["PA"], errors="coerce").mean()

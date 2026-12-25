@@ -4,7 +4,6 @@ import plotly.express as px
 import plotly.graph_objects as go
 import numpy as np
 from datetime import datetime, timedelta
-from collections import defaultdict
 
 # ====================== CONFIGURAÇÃO DA PÁGINA ======================
 st.set_page_config(
@@ -48,7 +47,6 @@ try:
     df_clientes = pd.read_excel(uploaded_file, sheet_name="Base Clientes")
 except Exception:
     df_clientes = pd.DataFrame()
-    st.warning("Aba 'Base Clientes' não encontrada no arquivo.")
 
 # ====================== FILTROS (SIDEBAR) ======================
 with st.sidebar:
@@ -82,20 +80,26 @@ st.subheader("Funil de Conversão")
 
 total = len(df_filtrado)
 falou = (df_filtrado["Falou com cliente no TA?"].astype(str).str.strip().str.lower() == "sim").sum()
-oi_agend = df_filtrado["Data Agendamento OI"].notna().sum() if "Data Agendamento OI" in df_filtrado.columns else 0
+
+# OI só conta se Status OI == Realizado
+if "Status OI" in df_filtrado.columns:
+    oi_realizado = (df_filtrado["Status OI"].astype(str).str.strip().str.lower() == "realizado").sum()
+else:
+    oi_realizado = df_filtrado["Data Agendamento OI"].notna().sum() if "Data Agendamento OI" in df_filtrado.columns else 0
+
 pc_agend = df_filtrado["Data agendamento do PC"].notna().sum() if "Data agendamento do PC" in df_filtrado.columns else 0
 vendas = vendas_mask.sum()
 
 k1, k2, k3, k4, k5 = st.columns(5)
 k1.metric("Total", total)
 k2.metric("Falou TA", falou)
-k3.metric("OI Agendado", oi_agend)
+k3.metric("OI Realizado", oi_realizado)
 k4.metric("PC Agendado", pc_agend)
 k5.metric("Vendas", vendas)
 
 fig = go.Figure(go.Funnel(
-    y=["Total", "Falou no TA", "OI Agendado", "PC Agendado", "Venda"],
-    x=[total, falou, oi_agend, pc_agend, vendas],
+    y=["Total", "Falou no TA", "OI Realizado", "PC Agendado", "Venda"],
+    x=[total, falou, oi_realizado, pc_agend, vendas],
     textinfo="value+percent initial",
     marker=dict(color=["#1e40af", "#2563eb", "#3b82f6", "#60a5fa", "#93c5fd"]),
     orientation="h"
@@ -109,8 +113,8 @@ fig.update_layout(
 st.plotly_chart(fig, use_container_width=True)
 
 # ====================== ABAS ======================
-tab_rec, tab_vendas, tab_conv, tab_base = st.tabs([
-    "Recomendações", "Vendas", "Conversões", "Clientes Base"
+tab_rec, tab_vendas, tab_conv, tab_base, tab_pend = st.tabs([
+    "Recomendações", "Vendas", "Conversões", "Clientes Base", "Pendentes"
 ])
 
 # ---------- ABA RECOMENDAÇÕES ----------
@@ -167,9 +171,10 @@ with tab_rec:
 with tab_vendas:
     st.subheader("Vendas")
     
-    if not df_clientes.empty and "Data Emissão Apolice" in df_clientes.columns:
-        vendas_evol = df_clientes.copy()
-        vendas_evol["Data"] = pd.to_datetime(vendas_evol["Data Emissão Apolice"], errors="coerce", dayfirst=True)
+    # Gráfico acumulado usando Data venda (Funil Leads)
+    if "Data venda" in vendas_df.columns and not vendas_df.empty:
+        vendas_evol = vendas_df.copy()
+        vendas_evol["Data"] = pd.to_datetime(vendas_evol["Data venda"], errors="coerce", dayfirst=True)
         vendas_evol = vendas_evol.dropna(subset=["Data"])
         
         if not vendas_evol.empty:
@@ -183,8 +188,7 @@ with tab_vendas:
             fig_acum = go.Figure()
             fig_acum.add_trace(go.Scatter(
                 x=vendas_sem["Semana"], y=vendas_sem["Acumulado"],
-                mode="lines+markers", line=dict(color="#2563eb", width=3),
-                name="Acumulado"
+                mode="lines+markers", line=dict(color="#2563eb", width=3)
             ))
             if len(vendas_sem) > 0:
                 ultimo = vendas_sem.iloc[-1]
@@ -194,7 +198,7 @@ with tab_vendas:
                     showarrow=True, arrowhead=2, ax=40, ay=-30
                 )
             fig_acum.update_layout(
-                title="Vendas acumuladas",
+                title="Vendas acumuladas (Data venda)",
                 height=400,
                 xaxis_title="Semana (início na segunda)",
                 paper_bgcolor="rgba(0,0,0,0)",
@@ -202,15 +206,15 @@ with tab_vendas:
             )
             st.plotly_chart(fig_acum, use_container_width=True)
         else:
-            st.info("Nenhuma data de emissão válida encontrada.")
+            st.info("Nenhuma data de venda válida encontrada.")
     else:
-        st.info("Dados de emissão de apólice não disponíveis na Base Clientes.")
+        st.info("Coluna 'Data venda' não encontrada ou sem vendas.")
 
-    st.metric("Total de Vendas (Base Clientes)", len(df_clientes) if not df_clientes.empty else 0)
+    st.metric("Total de Vendas", len(vendas_df))
 
     if not vendas_df.empty:
         cols_venda = ["Nome do Cliente", "Telefone", "Cidade", "Profissão", "Recomendante",
-                      "Status TA", "Status PC", "Motivo da não venda", "Observação Geral"]
+                      "Data venda", "Status TA", "Status OI", "Status PC", "Motivo da não venda", "Observação Geral"]
         cols_venda = [c for c in cols_venda if c in vendas_df.columns]
         st.dataframe(vendas_df[cols_venda], use_container_width=True, height=400)
 
@@ -224,21 +228,24 @@ with tab_conv:
 
     taxa = (total_vendas / total_ligacoes * 100) if total_ligacoes > 0 else 0
     ligacoes_por_venda = (total_ligacoes / total_vendas) if total_vendas > 0 else 0
+    oi_por_venda = (oi_realizado / total_vendas) if total_vendas > 0 else 0
 
-    col1, col2 = st.columns(2)
+    col1, col2, col3 = st.columns(3)
     col1.metric("Taxa de Conversão (Venda / Total)", f"{taxa:.1f}%")
     col2.metric("Ligações necessárias para 1 venda", f"{ligacoes_por_venda:.1f}")
+    col3.metric("OI Necessário para 1 venda", f"{oi_por_venda:.1f}",
+                help="OI Realizado / Venda")
 
     st.divider()
     st.markdown("#### Resumo do Funil")
 
     dados = {
-        "Etapa": ["Total", "Falou no TA", "OI Agendado", "PC Agendado", "Venda"],
-        "Quantidade": [total, falou, oi_agend, pc_agend, vendas],
+        "Etapa": ["Total", "Falou no TA", "OI Realizado", "PC Agendado", "Venda"],
+        "Quantidade": [total, falou, oi_realizado, pc_agend, vendas],
         "% do Total": [
             "100%",
             f"{(falou/total*100):.1f}%" if total else "—",
-            f"{(oi_agend/total*100):.1f}%" if total else "—",
+            f"{(oi_realizado/total*100):.1f}%" if total else "—",
             f"{(pc_agend/total*100):.1f}%" if total else "—",
             f"{(vendas/total*100):.1f}%" if total else "—"
         ]
@@ -253,7 +260,6 @@ with tab_base:
     if df_clientes.empty:
         st.info("Nenhum dado encontrado na aba Base Clientes.")
     else:
-        # Métricas
         col_m1, col_m2, col_m3 = st.columns(3)
         if "PA" in df_clientes.columns:
             pa_medio = pd.to_numeric(df_clientes["PA"], errors="coerce").mean()
@@ -265,25 +271,44 @@ with tab_base:
             renda = pd.to_numeric(df_clientes["Renda Liquida"], errors="coerce").mean()
             col_m3.metric("Renda Média", f"R$ {renda:,.0f}".replace(",", ".") if pd.notna(renda) else "—")
 
-        # Distribuição por Profissão (apenas quem comprou = Base Clientes)
         if "Profissão" in df_clientes.columns:
             st.subheader("Distribuição por Profissão (Clientes que compraram)")
             prof = df_clientes["Profissão"].value_counts().reset_index()
             prof.columns = ["Profissão", "Quantidade"]
-            fig_prof = px.bar(prof, x="Quantidade", y="Profissão", orientation="h", text="Quantidade",
-                              title="Clientes por Profissão")
+            fig_prof = px.bar(prof, x="Quantidade", y="Profissão", orientation="h", text="Quantidade")
             fig_prof.update_traces(textposition="outside")
             fig_prof.update_layout(height=max(300, len(prof)*30),
                                    paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
             st.plotly_chart(fig_prof, use_container_width=True)
 
-        # Tabela
         df_show = df_clientes.copy()
         for col in ["Data Emissão Apolice", "Data Último Contato Com Cliente da base", "Aniversário do Cliente"]:
             if col in df_show.columns:
                 df_show[col] = pd.to_datetime(df_show[col], errors="coerce", dayfirst=True).dt.strftime("%d/%m/%Y")
 
         st.dataframe(df_show, use_container_width=True, height=500)
+
+# ---------- ABA PENDENTES ----------
+with tab_pend:
+    st.subheader("Pendentes")
+    st.caption("Leads com Status Geral = Pendente")
+
+    if "Status Geral" in df_filtrado.columns:
+        df_pendentes = df_filtrado[
+            df_filtrado["Status Geral"].astype(str).str.strip().str.lower() == "pendente"
+        ].copy()
+        
+        st.metric("Total de Pendentes", len(df_pendentes))
+        
+        if not df_pendentes.empty:
+            cols_pend = ["Nome do Cliente", "Telefone", "Cidade", "Profissão", "Recomendante",
+                         "Status TA", "Status OI", "Status PC", "Status Geral", "Motivo da não venda", "Observação Geral"]
+            cols_pend = [c for c in cols_pend if c in df_pendentes.columns]
+            st.dataframe(df_pendentes[cols_pend], use_container_width=True, height=500)
+        else:
+            st.info("Nenhum lead pendente no momento.")
+    else:
+        st.warning("Coluna 'Status Geral' não encontrada na base.")
 
 # ====================== EXPANDER ======================
 with st.expander("Ver base filtrada completa (Funil Leads)"):

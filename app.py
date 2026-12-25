@@ -81,7 +81,6 @@ st.subheader("Funil de Conversão")
 total = len(df_filtrado)
 falou = (df_filtrado["Falou com cliente no TA?"].astype(str).str.strip().str.lower() == "sim").sum()
 
-# OI só conta se Status OI == Realizado
 if "Status OI" in df_filtrado.columns:
     oi_realizado = (df_filtrado["Status OI"].astype(str).str.strip().str.lower() == "realizado").sum()
 else:
@@ -134,12 +133,20 @@ with tab_rec:
                 axis=1
             )
 
-            semanas_df = df_rec[["Semana_Label", "Semana_Inicio"]].drop_duplicates().sort_values("Semana_Inicio", ascending=False)
-            semanas = ["Todas"] + semanas_df["Semana_Label"].tolist()
-            semana_sel = st.selectbox("Filtrar por semana", semanas, key="sem_rec")
+            # Filtro apenas com opções fixas
+            opcoes_semana = ["Últimas 4 semanas", "Últimas 8 semanas", "Últimas 12 semanas"]
+            semana_sel = st.selectbox("Filtrar por período", opcoes_semana, key="sem_rec")
 
-            if semana_sel != "Todas":
-                df_rec = df_rec[df_rec["Semana_Label"] == semana_sel]
+            # Determina a data de corte
+            hoje = pd.Timestamp.now().normalize()
+            if semana_sel == "Últimas 4 semanas":
+                corte = hoje - timedelta(weeks=4)
+            elif semana_sel == "Últimas 8 semanas":
+                corte = hoje - timedelta(weeks=8)
+            else:
+                corte = hoje - timedelta(weeks=12)
+
+            df_rec = df_rec[df_rec["Semana_Inicio"] >= corte]
 
             recs = []
             for col in ["Pegou Quantas Recomendações", "Quantas recomendações no PC"]:
@@ -162,6 +169,8 @@ with tab_rec:
                 fig.update_layout(showlegend=False, height=480, xaxis_tickangle=-45,
                                   paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
                 st.plotly_chart(fig, use_container_width=True)
+            else:
+                st.info("Nenhum dado no período selecionado.")
         else:
             st.info("Nenhum dado de recomendação disponível.")
     else:
@@ -171,7 +180,6 @@ with tab_rec:
 with tab_vendas:
     st.subheader("Vendas")
     
-    # Gráfico acumulado usando Data venda (Funil Leads)
     if "Data venda" in vendas_df.columns and not vendas_df.empty:
         vendas_evol = vendas_df.copy()
         vendas_evol["Data"] = pd.to_datetime(vendas_evol["Data venda"], errors="coerce", dayfirst=True)
@@ -239,16 +247,26 @@ with tab_conv:
     st.divider()
     st.markdown("#### Resumo do Funil")
 
+    # Percentuais
+    pcts = [
+        100.0,
+        (falou / total * 100) if total else 0,
+        (oi_realizado / total * 100) if total else 0,
+        (pc_agend / total * 100) if total else 0,
+        (vendas / total * 100) if total else 0
+    ]
+
+    # Perda por fase (diferença em relação à fase anterior)
+    perdas = ["—"]  # Total não tem perda
+    for i in range(1, len(pcts)):
+        perda = pcts[i-1] - pcts[i]
+        perdas.append(f"{perda:.1f}%")
+
     dados = {
         "Etapa": ["Total", "Falou no TA", "OI Realizado", "PC Agendado", "Venda"],
         "Quantidade": [total, falou, oi_realizado, pc_agend, vendas],
-        "% do Total": [
-            "100%",
-            f"{(falou/total*100):.1f}%" if total else "—",
-            f"{(oi_realizado/total*100):.1f}%" if total else "—",
-            f"{(pc_agend/total*100):.1f}%" if total else "—",
-            f"{(vendas/total*100):.1f}%" if total else "—"
-        ]
+        "% do Total": [f"{p:.1f}%" for p in pcts],
+        "Perda Por Fase": perdas
     }
     st.dataframe(pd.DataFrame(dados), use_container_width=True, hide_index=True)
 

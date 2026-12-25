@@ -174,7 +174,7 @@ with tab_rec:
                              title="Recomendações por semana",
                              color="Cor", color_discrete_map="identity")
                 fig.update_traces(textposition="inside")
-                fig.add_hline(y=100, line_dash="dash", line_color="red", annotation_text="Meta 100")
+                fig.add_hline(y=100, line_dash="dash", line_color="red", annotation_text="Meta 75")
                 fig.update_layout(showlegend=False, height=480, xaxis_tickangle=-45,
                                   paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
                 st.plotly_chart(fig, use_container_width=True)

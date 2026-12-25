@@ -40,7 +40,7 @@ if uploaded_file is None:
 
 # ====================== LEITURA DAS ABAS ======================
 try:
-    df_leads = pd.read_excel(uploaded_file, sheet_name=0)  # Funil Leads (primeira aba)
+    df_leads = pd.read_excel(uploaded_file, sheet_name=0)
 except Exception:
     df_leads = pd.read_excel(uploaded_file)
 
@@ -109,8 +109,8 @@ fig.update_layout(
 st.plotly_chart(fig, use_container_width=True)
 
 # ====================== ABAS ======================
-tab_rec, tab_vendas, tab_hist, tab_conv, tab_base = st.tabs([
-    "Recomendações", "Vendas", "Histórico Recomendações", "Conversões", "Clientes Base"
+tab_rec, tab_vendas, tab_conv, tab_base = st.tabs([
+    "Recomendações", "Vendas", "Conversões", "Clientes Base"
 ])
 
 # ---------- ABA RECOMENDAÇÕES ----------
@@ -158,12 +158,6 @@ with tab_rec:
                 fig.update_layout(showlegend=False, height=480, xaxis_tickangle=-45,
                                   paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
                 st.plotly_chart(fig, use_container_width=True)
-
-            # Tabela de clientes
-            cols_show = ["Nome do Cliente", "Telefone", "Cidade", "Profissão", "Recomendante",
-                         "Data Coleta Recomendação", "Pegou Quantas Recomendações", "Status TA"]
-            cols_show = [c for c in cols_show if c in df_rec.columns]
-            st.dataframe(df_rec[cols_show], use_container_width=True, height=400)
         else:
             st.info("Nenhum dado de recomendação disponível.")
     else:
@@ -172,85 +166,53 @@ with tab_rec:
 # ---------- ABA VENDAS ----------
 with tab_vendas:
     st.subheader("Vendas")
-    if not vendas_df.empty:
-        st.metric("Total de Vendas", len(vendas_df))
+    
+    if not df_clientes.empty and "Data Emissão Apolice" in df_clientes.columns:
+        vendas_evol = df_clientes.copy()
+        vendas_evol["Data"] = pd.to_datetime(vendas_evol["Data Emissão Apolice"], errors="coerce", dayfirst=True)
+        vendas_evol = vendas_evol.dropna(subset=["Data"])
         
+        if not vendas_evol.empty:
+            vendas_evol["Semana_Inicio"] = vendas_evol["Data"].dt.to_period("W-MON").dt.start_time
+            vendas_evol["Semana"] = vendas_evol["Semana_Inicio"].dt.strftime("%d/%m/%Y")
+            
+            vendas_sem = vendas_evol.groupby(["Semana", "Semana_Inicio"]).size().reset_index(name="Vendas")
+            vendas_sem = vendas_sem.sort_values("Semana_Inicio")
+            vendas_sem["Acumulado"] = vendas_sem["Vendas"].cumsum()
+            
+            fig_acum = go.Figure()
+            fig_acum.add_trace(go.Scatter(
+                x=vendas_sem["Semana"], y=vendas_sem["Acumulado"],
+                mode="lines+markers", line=dict(color="#2563eb", width=3),
+                name="Acumulado"
+            ))
+            if len(vendas_sem) > 0:
+                ultimo = vendas_sem.iloc[-1]
+                fig_acum.add_annotation(
+                    x=ultimo["Semana"], y=ultimo["Acumulado"],
+                    text=f"<b>{int(ultimo['Acumulado'])}</b>",
+                    showarrow=True, arrowhead=2, ax=40, ay=-30
+                )
+            fig_acum.update_layout(
+                title="Vendas acumuladas",
+                height=400,
+                xaxis_title="Semana (início na segunda)",
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(0,0,0,0)"
+            )
+            st.plotly_chart(fig_acum, use_container_width=True)
+        else:
+            st.info("Nenhuma data de emissão válida encontrada.")
+    else:
+        st.info("Dados de emissão de apólice não disponíveis na Base Clientes.")
+
+    st.metric("Total de Vendas (Base Clientes)", len(df_clientes) if not df_clientes.empty else 0)
+
+    if not vendas_df.empty:
         cols_venda = ["Nome do Cliente", "Telefone", "Cidade", "Profissão", "Recomendante",
                       "Status TA", "Status PC", "Motivo da não venda", "Observação Geral"]
         cols_venda = [c for c in cols_venda if c in vendas_df.columns]
-        st.dataframe(vendas_df[cols_venda], use_container_width=True, height=450)
-    else:
-        st.info("Nenhuma venda registrada.")
-
-    if "Profissão" in df_filtrado.columns:
-        st.subheader("Distribuição por Profissão")
-        prof = df_filtrado["Profissão"].value_counts().reset_index()
-        prof.columns = ["Profissão", "Quantidade"]
-        fig_prof = px.bar(prof, x="Quantidade", y="Profissão", orientation="h", text="Quantidade")
-        fig_prof.update_traces(textposition="outside")
-        fig_prof.update_layout(height=max(300, len(prof)*28),
-                               paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
-        st.plotly_chart(fig_prof, use_container_width=True)
-
-# ---------- ABA HISTÓRICO RECOMENDAÇÕES ----------
-with tab_hist:
-    st.subheader("Histórico de Recomendações")
-    st.caption("Árvore de indicações")
-
-    if "Recomendante" in df_filtrado.columns and "Nome do Cliente" in df_filtrado.columns:
-        recs_df = df_filtrado.dropna(subset=["Recomendante", "Nome do Cliente"]).copy()
-        
-        if "Data Coleta Recomendação" in recs_df.columns:
-            recs_df["Data_Coleta"] = pd.to_datetime(recs_df["Data Coleta Recomendação"], errors="coerce", dayfirst=True)
-        else:
-            recs_df["Data_Coleta"] = pd.NaT
-
-        recs_por_pessoa = defaultdict(list)
-        for _, row in recs_df.iterrows():
-            recs_por_pessoa[str(row["Recomendante"]).strip()].append({
-                "nome": str(row["Nome do Cliente"]).strip(),
-                "data": row["Data_Coleta"]
-            })
-
-        def contar_descendentes(nome, visited=None):
-            if visited is None:
-                visited = set()
-            if nome in visited:
-                return 0
-            visited.add(nome)
-            total_desc = 0
-            for rec in recs_por_pessoa.get(nome, []):
-                total_desc += 1 + contar_descendentes(rec["nome"], visited)
-            return total_desc
-
-        def mostrar_arvore(nome):
-            recomendados = recs_por_pessoa.get(nome, [])
-            diretos = len(recomendados)
-            total_gerado = contar_descendentes(nome)
-            label = f"**{nome}** — recomendou **{diretos}** (total gerado: **{total_gerado}**)"
-
-            with st.expander(label, expanded=False):
-                if not recomendados:
-                    st.write("Não recomendou ninguém.")
-                    return
-                for rec in sorted(recomendados, key=lambda x: x["data"] if pd.notna(x["data"]) else pd.Timestamp.max):
-                    data_str = rec["data"].strftime("%d/%m/%Y") if pd.notna(rec["data"]) else "—"
-                    st.write(f"• **{rec['nome']}** ({data_str})")
-                    if rec["nome"] in recs_por_pessoa:
-                        mostrar_arvore(rec["nome"])
-
-        recomendantes = list(recs_por_pessoa.keys())
-        lista = [(r, len(recs_por_pessoa[r]), contar_descendentes(r)) for r in recomendantes]
-        lista.sort(key=lambda x: x[2], reverse=True)
-
-        if lista:
-            st.markdown(f"**{len(lista)}** recomendantes encontrados")
-            for nome, diretos, total_g in lista:
-                mostrar_arvore(nome)
-        else:
-            st.info("Nenhuma recomendação encontrada.")
-    else:
-        st.warning("Colunas Recomendante / Nome do Cliente não encontradas.")
+        st.dataframe(vendas_df[cols_venda], use_container_width=True, height=400)
 
 # ---------- ABA CONVERSÕES ----------
 with tab_conv:
@@ -291,12 +253,31 @@ with tab_base:
     if df_clientes.empty:
         st.info("Nenhum dado encontrado na aba Base Clientes.")
     else:
-        # Métricas rápidas (se as colunas existirem)
+        # Métricas
+        col_m1, col_m2, col_m3 = st.columns(3)
         if "PA" in df_clientes.columns:
             pa_medio = pd.to_numeric(df_clientes["PA"], errors="coerce").mean()
-            st.metric("PA Médio", f"R$ {pa_medio:,.0f}".replace(",", ".") if pd.notna(pa_medio) else "—")
+            col_m1.metric("PA Médio", f"R$ {pa_medio:,.0f}".replace(",", ".") if pd.notna(pa_medio) else "—")
+        if "PA Mensal" in df_clientes.columns:
+            pa_mensal = pd.to_numeric(df_clientes["PA Mensal"], errors="coerce").mean()
+            col_m2.metric("PA Mensal Médio", f"R$ {pa_mensal:,.0f}".replace(",", ".") if pd.notna(pa_mensal) else "—")
+        if "Renda Liquida" in df_clientes.columns:
+            renda = pd.to_numeric(df_clientes["Renda Liquida"], errors="coerce").mean()
+            col_m3.metric("Renda Média", f"R$ {renda:,.0f}".replace(",", ".") if pd.notna(renda) else "—")
 
-        # Formatação de datas
+        # Distribuição por Profissão (apenas quem comprou = Base Clientes)
+        if "Profissão" in df_clientes.columns:
+            st.subheader("Distribuição por Profissão (Clientes que compraram)")
+            prof = df_clientes["Profissão"].value_counts().reset_index()
+            prof.columns = ["Profissão", "Quantidade"]
+            fig_prof = px.bar(prof, x="Quantidade", y="Profissão", orientation="h", text="Quantidade",
+                              title="Clientes por Profissão")
+            fig_prof.update_traces(textposition="outside")
+            fig_prof.update_layout(height=max(300, len(prof)*30),
+                                   paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
+            st.plotly_chart(fig_prof, use_container_width=True)
+
+        # Tabela
         df_show = df_clientes.copy()
         for col in ["Data Emissão Apolice", "Data Último Contato Com Cliente da base", "Aniversário do Cliente"]:
             if col in df_show.columns:
@@ -304,6 +285,6 @@ with tab_base:
 
         st.dataframe(df_show, use_container_width=True, height=500)
 
-# ====================== EXPANDER BASE COMPLETA ======================
+# ====================== EXPANDER ======================
 with st.expander("Ver base filtrada completa (Funil Leads)"):
     st.dataframe(df_filtrado, use_container_width=True)

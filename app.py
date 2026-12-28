@@ -349,7 +349,7 @@ with tab_meta:
         if pd.isna(inicio) or pd.isna(fim) or pd.isna(meta_qtde):
             st.warning("Dados da meta incompletos (Inicio, Fim ou Qtde Apólices).")
         else:
-            # Gera sempre o range completo de semanas, mesmo com datas futuras
+            # Sempre gera o range completo de semanas (mesmo datas futuras)
             semanas = pd.date_range(start=inicio, end=fim, freq="W-MON")
             if len(semanas) == 0:
                 semanas = pd.date_range(start=inicio, end=fim, freq="W")
@@ -358,7 +358,8 @@ with tab_meta:
             media_apolices_semana = meta_qtde / n_semanas
             media_pa_semana = meta_pa / n_semanas if pd.notna(meta_pa) else 0
 
-            # Filtra Base Clientes apenas no período da meta
+            # Filtra Base Clientes no período da meta
+            df_periodo = pd.DataFrame()
             realizado_apolices = 0
             qtde_sem = pd.DataFrame()
             pa_sem = pd.DataFrame()
@@ -367,31 +368,31 @@ with tab_meta:
                 df_real = df_clientes.copy()
                 df_real["Data"] = pd.to_datetime(df_real["Data Emissão Apolice"], dayfirst=True, errors="coerce")
                 df_real = df_real.dropna(subset=["Data"])
-                df_real = df_real[(df_real["Data"] >= inicio) & (df_real["Data"] <= fim)]
-                realizado_apolices = len(df_real)
+                df_periodo = df_real[(df_real["Data"] >= inicio) & (df_real["Data"] <= fim)].copy()
+                realizado_apolices = len(df_periodo)
 
-                if not df_real.empty:
-                    df_real["Semana"] = df_real["Data"].dt.to_period("W-MON").dt.start_time
-                    qtde_sem = df_real.groupby("Semana").size().reset_index(name="Qtde")
+                if not df_periodo.empty:
+                    df_periodo["Semana"] = df_periodo["Data"].dt.to_period("W-MON").dt.start_time
+                    qtde_sem = df_periodo.groupby("Semana").size().reset_index(name="Qtde")
                     qtde_sem = qtde_sem.sort_values("Semana")
                     qtde_sem["Acumulado_Qtde"] = qtde_sem["Qtde"].cumsum()
 
-                    if "PA" in df_real.columns:
-                        df_real["PA_num"] = pd.to_numeric(df_real["PA"], errors="coerce").fillna(0)
-                        pa_sem = df_real.groupby("Semana")["PA_num"].sum().reset_index(name="PA")
+                    if "PA" in df_periodo.columns:
+                        df_periodo["PA_num"] = pd.to_numeric(df_periodo["PA"], errors="coerce").fillna(0)
+                        pa_sem = df_periodo.groupby("Semana")["PA_num"].sum().reset_index(name="PA")
                         pa_sem = pa_sem.sort_values("Semana")
                         pa_sem["Acumulado_PA"] = pa_sem["PA"].cumsum()
 
-            # DataFrame do gráfico (sempre com todas as semanas)
+            # DataFrame do gráfico com labels corretos
             df_graf = pd.DataFrame({"Semana": semanas})
             df_graf["Semana_Label"] = [
                 f"{d.strftime('%d/%m')} - Sem. {i+1}" 
                 for i, d in enumerate(df_graf["Semana"])
             ]
-            df_graf["Meta_Apolices_Acum"] = (df_graf.index + 1) * media_apolices_semana
-            df_graf["Meta_PA_Acum"] = (df_graf.index + 1) * media_pa_semana
+            df_graf["Meta_Apolices_Acum"] = [(i + 1) * media_apolices_semana for i in range(len(df_graf))]
+            df_graf["Meta_PA_Acum"] = [(i + 1) * media_pa_semana for i in range(len(df_graf))]
 
-            # Merge realizado (preenche zeros se não houver dados)
+            # Merge realizado
             if not qtde_sem.empty:
                 df_graf = df_graf.merge(qtde_sem[["Semana", "Acumulado_Qtde"]], on="Semana", how="left")
                 df_graf["Acumulado_Qtde"] = df_graf["Acumulado_Qtde"].ffill().fillna(0)
@@ -444,7 +445,12 @@ with tab_meta:
                 legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
                 paper_bgcolor="rgba(0,0,0,0)",
                 plot_bgcolor="rgba(0,0,0,0)",
-                xaxis=dict(tickangle=-45)
+                xaxis=dict(
+                    tickmode="array",
+                    tickvals=df_graf["Semana_Label"].tolist(),
+                    ticktext=df_graf["Semana_Label"].tolist(),
+                    tickangle=-45
+                )
             )
             st.plotly_chart(fig_meta, use_container_width=True)
 
@@ -452,3 +458,14 @@ with tab_meta:
             col1.metric("Meta de Apólices", int(meta_qtde) if pd.notna(meta_qtde) else "—")
             col2.metric("Meta de PA", f"R$ {meta_pa:,.0f}".replace(",", ".") if pd.notna(meta_pa) else "—")
             col3.metric("Realizado (Apólices no período)", realizado_apolices)
+
+            # Tabela das apólices no período
+            st.subheader("Apólices no Período da Meta")
+            if not df_periodo.empty:
+                df_tabela = df_periodo.copy()
+                if "Data" in df_tabela.columns:
+                    df_tabela["Data Emissão Apolice"] = df_tabela["Data"].dt.strftime("%d/%m/%Y")
+                cols_mostrar = [c for c in df_tabela.columns if c not in ["Data", "Semana", "PA_num"]]
+                st.dataframe(df_tabela[cols_mostrar], use_container_width=True, height=400)
+            else:
+                st.info("Nenhuma apólice encontrada no período da meta.")

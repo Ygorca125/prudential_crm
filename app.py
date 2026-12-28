@@ -383,29 +383,40 @@ with tab_meta:
                 f"{d.strftime('%d/%m')} - Sem. {i+1}" 
                 for i, d in enumerate(df_graf["Semana"])
             ]
-            df_graf["Meta_Apolices_Acum"] = [(i + 1) * media_apolices_semana for i in range(len(df_graf))]
+            # Meta acumulada como inteiro
+            df_graf["Meta_Apolices_Acum"] = np.round([(i + 1) * media_apolices_semana for i in range(len(df_graf))]).astype(int)
 
-            # Merge realizado (com ffill correto)
+            # Merge realizado com ffill
             if not qtde_sem.empty:
                 df_graf = df_graf.merge(qtde_sem[["Semana", "Acumulado_Qtde"]], on="Semana", how="left")
-                df_graf["Acumulado_Qtde"] = df_graf["Acumulado_Qtde"].ffill().fillna(0)
+                df_graf["Acumulado_Qtde"] = df_graf["Acumulado_Qtde"].ffill().fillna(0).astype(int)
             else:
                 df_graf["Acumulado_Qtde"] = 0
 
-            # Gráfico (sem linha de PA)
+            # Gráfico com rótulos
             fig_meta = go.Figure()
 
             fig_meta.add_trace(go.Scatter(
-                x=df_graf["Semana_Label"], y=df_graf["Meta_Apolices_Acum"],
-                mode="lines", name="Meta Média Apólices (acum.)",
-                line=dict(color="#2563eb", width=3, dash="dash")
+                x=df_graf["Semana_Label"], 
+                y=df_graf["Meta_Apolices_Acum"],
+                mode="lines+markers+text", 
+                name="Meta Esperada (acum.)",
+                line=dict(color="#2563eb", width=3, dash="dash"),
+                text=df_graf["Meta_Apolices_Acum"],
+                textposition="top center",
+                textfont=dict(size=10)
             ))
 
             fig_meta.add_trace(go.Scatter(
-                x=df_graf["Semana_Label"], y=df_graf["Acumulado_Qtde"],
-                mode="lines+markers", name="Apólices Realizadas (acum.)",
+                x=df_graf["Semana_Label"], 
+                y=df_graf["Acumulado_Qtde"],
+                mode="lines+markers+text", 
+                name="Apólices Realizadas (acum.)",
                 line=dict(color="#15803d", width=3),
-                marker=dict(size=6)
+                marker=dict(size=8),
+                text=df_graf["Acumulado_Qtde"],
+                textposition="bottom center",
+                textfont=dict(size=10)
             ))
 
             fig_meta.update_layout(

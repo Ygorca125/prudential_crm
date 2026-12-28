@@ -362,7 +362,6 @@ with tab_meta:
             # Filtra Base Clientes no período
             df_periodo = pd.DataFrame()
             realizado_apolices = 0
-            qtde_sem = pd.DataFrame()
 
             if not df_clientes.empty and "Data Emissão Apolice" in df_clientes.columns:
                 df_real = df_clientes.copy()
@@ -371,27 +370,21 @@ with tab_meta:
                 df_periodo = df_real[(df_real["Data"] >= inicio) & (df_real["Data"] <= fim)].copy()
                 realizado_apolices = len(df_periodo)
 
-                if not df_periodo.empty:
-                    df_periodo["Semana"] = df_periodo["Data"].dt.to_period("W-MON").dt.start_time
-                    qtde_sem = df_periodo.groupby("Semana").size().reset_index(name="Qtde")
-                    qtde_sem = qtde_sem.sort_values("Semana")
-                    qtde_sem["Acumulado_Qtde"] = qtde_sem["Qtde"].cumsum()
-
             # DataFrame do gráfico
             df_graf = pd.DataFrame({"Semana": semanas})
             df_graf["Semana_Label"] = [
                 f"{d.strftime('%d/%m')} - Sem. {i+1}" 
                 for i, d in enumerate(df_graf["Semana"])
             ]
-            # Meta acumulada como inteiro
             df_graf["Meta_Apolices_Acum"] = np.round([(i + 1) * media_apolices_semana for i in range(len(df_graf))]).astype(int)
 
-            # Merge realizado com ffill
-            if not qtde_sem.empty:
-                df_graf = df_graf.merge(qtde_sem[["Semana", "Acumulado_Qtde"]], on="Semana", how="left")
-                df_graf["Acumulado_Qtde"] = df_graf["Acumulado_Qtde"].ffill().fillna(0).astype(int)
-            else:
-                df_graf["Acumulado_Qtde"] = 0
+            # Calcula realizado acumulado de forma mais robusta
+            df_graf["Acumulado_Qtde"] = 0
+            if not df_periodo.empty and "Data" in df_periodo.columns:
+                for idx, row in df_graf.iterrows():
+                    semana_fim = row["Semana"] + timedelta(days=6)
+                    qtde_ate_aqui = ((df_periodo["Data"] >= inicio) & (df_periodo["Data"] <= semana_fim)).sum()
+                    df_graf.at[idx, "Acumulado_Qtde"] = int(qtde_ate_aqui)
 
             # Gráfico com rótulos
             fig_meta = go.Figure()

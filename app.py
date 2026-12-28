@@ -349,24 +349,20 @@ with tab_meta:
         if pd.isna(inicio) or pd.isna(fim) or pd.isna(meta_qtde):
             st.warning("Dados da meta incompletos (Inicio, Fim ou Qtde Apólices).")
         else:
-            # Garante ordem correta das datas
             if inicio > fim:
                 inicio, fim = fim, inicio
 
-            # Gera semanas sempre (mesmo datas futuras)
             semanas = pd.date_range(start=inicio, end=fim, freq="W-MON")
             if len(semanas) == 0:
                 semanas = pd.date_range(start=inicio, end=fim, freq="W")
 
             n_semanas = max(len(semanas), 1)
             media_apolices_semana = meta_qtde / n_semanas
-            media_pa_semana = meta_pa / n_semanas if pd.notna(meta_pa) else 0
 
-            # Filtra Base Clientes no período (tratamento robusto de datas)
+            # Filtra Base Clientes no período
             df_periodo = pd.DataFrame()
             realizado_apolices = 0
             qtde_sem = pd.DataFrame()
-            pa_sem = pd.DataFrame()
 
             if not df_clientes.empty and "Data Emissão Apolice" in df_clientes.columns:
                 df_real = df_clientes.copy()
@@ -381,35 +377,22 @@ with tab_meta:
                     qtde_sem = qtde_sem.sort_values("Semana")
                     qtde_sem["Acumulado_Qtde"] = qtde_sem["Qtde"].cumsum()
 
-                    if "PA" in df_periodo.columns:
-                        df_periodo["PA_num"] = pd.to_numeric(df_periodo["PA"], errors="coerce").fillna(0)
-                        pa_sem = df_periodo.groupby("Semana")["PA_num"].sum().reset_index(name="PA")
-                        pa_sem = pa_sem.sort_values("Semana")
-                        pa_sem["Acumulado_PA"] = pa_sem["PA"].cumsum()
-
-            # DataFrame do gráfico com labels forçados
+            # DataFrame do gráfico
             df_graf = pd.DataFrame({"Semana": semanas})
             df_graf["Semana_Label"] = [
                 f"{d.strftime('%d/%m')} - Sem. {i+1}" 
                 for i, d in enumerate(df_graf["Semana"])
             ]
             df_graf["Meta_Apolices_Acum"] = [(i + 1) * media_apolices_semana for i in range(len(df_graf))]
-            df_graf["Meta_PA_Acum"] = [(i + 1) * media_pa_semana for i in range(len(df_graf))]
 
-            # Merge realizado
+            # Merge realizado (com ffill correto)
             if not qtde_sem.empty:
                 df_graf = df_graf.merge(qtde_sem[["Semana", "Acumulado_Qtde"]], on="Semana", how="left")
                 df_graf["Acumulado_Qtde"] = df_graf["Acumulado_Qtde"].ffill().fillna(0)
             else:
                 df_graf["Acumulado_Qtde"] = 0
 
-            if not pa_sem.empty:
-                df_graf = df_graf.merge(pa_sem[["Semana", "Acumulado_PA"]], on="Semana", how="left")
-                df_graf["Acumulado_PA"] = df_graf["Acumulado_PA"].ffill().fillna(0)
-            else:
-                df_graf["Acumulado_PA"] = 0
-
-            # Gráfico com eixo X forçado
+            # Gráfico (sem linha de PA)
             fig_meta = go.Figure()
 
             fig_meta.add_trace(go.Scatter(
@@ -418,33 +401,17 @@ with tab_meta:
                 line=dict(color="#2563eb", width=3, dash="dash")
             ))
 
-            if pd.notna(meta_pa) and meta_pa > 0:
-                fig_meta.add_trace(go.Scatter(
-                    x=df_graf["Semana_Label"], y=df_graf["Meta_PA_Acum"],
-                    mode="lines", name="Meta Média PA (acum.)",
-                    line=dict(color="#eab308", width=3, dash="dash"),
-                    yaxis="y2"
-                ))
-
             fig_meta.add_trace(go.Scatter(
                 x=df_graf["Semana_Label"], y=df_graf["Acumulado_Qtde"],
                 mode="lines+markers", name="Apólices Realizadas (acum.)",
-                line=dict(color="#15803d", width=3)
+                line=dict(color="#15803d", width=3),
+                marker=dict(size=6)
             ))
-
-            if df_graf["Acumulado_PA"].sum() > 0:
-                fig_meta.add_trace(go.Scatter(
-                    x=df_graf["Semana_Label"], y=df_graf["Acumulado_PA"],
-                    mode="lines+markers", name="PA Realizado (acum.)",
-                    line=dict(color="#86efac", width=3),
-                    yaxis="y2"
-                ))
 
             fig_meta.update_layout(
                 title=f"Acompanhamento da Meta ({inicio.strftime('%d/%m/%Y')} a {fim.strftime('%d/%m/%Y')})",
                 xaxis_title="Semana",
                 yaxis_title="Quantidade de Apólices",
-                yaxis2=dict(title="PA", overlaying="y", side="right"),
                 height=520,
                 legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
                 paper_bgcolor="rgba(0,0,0,0)",

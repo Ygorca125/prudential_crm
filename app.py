@@ -349,7 +349,11 @@ with tab_meta:
         if pd.isna(inicio) or pd.isna(fim) or pd.isna(meta_qtde):
             st.warning("Dados da meta incompletos (Inicio, Fim ou Qtde Apólices).")
         else:
-            # Sempre gera o range completo de semanas (mesmo datas futuras)
+            # Garante ordem correta das datas
+            if inicio > fim:
+                inicio, fim = fim, inicio
+
+            # Gera semanas sempre (mesmo datas futuras)
             semanas = pd.date_range(start=inicio, end=fim, freq="W-MON")
             if len(semanas) == 0:
                 semanas = pd.date_range(start=inicio, end=fim, freq="W")
@@ -358,7 +362,7 @@ with tab_meta:
             media_apolices_semana = meta_qtde / n_semanas
             media_pa_semana = meta_pa / n_semanas if pd.notna(meta_pa) else 0
 
-            # Filtra Base Clientes no período da meta
+            # Filtra Base Clientes no período (tratamento robusto de datas)
             df_periodo = pd.DataFrame()
             realizado_apolices = 0
             qtde_sem = pd.DataFrame()
@@ -383,7 +387,7 @@ with tab_meta:
                         pa_sem = pa_sem.sort_values("Semana")
                         pa_sem["Acumulado_PA"] = pa_sem["PA"].cumsum()
 
-            # DataFrame do gráfico com labels corretos
+            # DataFrame do gráfico com labels forçados
             df_graf = pd.DataFrame({"Semana": semanas})
             df_graf["Semana_Label"] = [
                 f"{d.strftime('%d/%m')} - Sem. {i+1}" 
@@ -405,7 +409,7 @@ with tab_meta:
             else:
                 df_graf["Acumulado_PA"] = 0
 
-            # Gráfico
+            # Gráfico com eixo X forçado
             fig_meta = go.Figure()
 
             fig_meta.add_trace(go.Scatter(
@@ -446,8 +450,9 @@ with tab_meta:
                 paper_bgcolor="rgba(0,0,0,0)",
                 plot_bgcolor="rgba(0,0,0,0)",
                 xaxis=dict(
+                    type="category",
                     tickmode="array",
-                    tickvals=df_graf["Semana_Label"].tolist(),
+                    tickvals=list(range(len(df_graf))),
                     ticktext=df_graf["Semana_Label"].tolist(),
                     tickangle=-45
                 )
